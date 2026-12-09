@@ -1,11 +1,18 @@
 import bcrypt from "bcryptjs";
+import { LoginResponseDTO, UserRole } from "@gomok/shared";
 import { pool } from "../db/pool";
+import { UserRow } from "../db/rows";
 import { AuthError } from "../errors";
 import { signAuthToken } from "../auth/jwt";
 
+interface LoginUserRow extends UserRow {
+  role_key: UserRole;
+  venue_name: string | null;
+}
+
 export const authService = {
-  async login(email: string, password: string) {
-    const { rows } = await pool.query(
+  async login(email: string, password: string): Promise<LoginResponseDTO> {
+    const { rows } = await pool.query<LoginUserRow>(
       `select u.*, r.key as role_key, v.name as venue_name
        from users u
        join roles r on r.id = u.role_id

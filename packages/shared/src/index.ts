@@ -24,9 +24,26 @@ export type QueueStatus =
 
 export type AiJobStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
 
-export type MediaKind = "VIDEO" | "AUDIO_INSTRUMENTAL" | "LYRICS_LRC" | "LYRICS_TXT";
+export type MediaKind =
+  | "VIDEO"
+  | "AUDIO_INSTRUMENTAL"
+  | "AUDIO_ORIGINAL"
+  | "AUDIO_GUIDE_VOCAL" // Phase 1.3: real pre-separated stems a venue already owns
+  | "AUDIO_LEAD_VOCAL"
+  | "LYRICS_LRC"
+  | "LYRICS_TXT"
+  | "YOUTUBE_STREAM"; // file_path holds the YouTube videoId, nothing on disk
 
 export type SongSource = "LOCAL_LIBRARY" | "AI_GENERATED" | "ONLINE_APPROVED";
+
+import type {
+  SongVersionDTO,
+  LyricsDTO,
+  RequestType,
+  UpcomingSingerDTO,
+  SingerAnnouncementDTO,
+  LyricsPosition,
+} from "./types/core";
 
 // ---------------------------------------------------------------------------
 // Core domain shapes (wire format - dates are ISO strings over the network)
@@ -45,6 +62,12 @@ export interface SongDTO {
   source: SongSource;
   requestCount: number;
   createdAt: string;
+  licenseType: string | null;
+  licensedFrom: string | null;
+  licenseExpiresAt: string | null; // YYYY-MM-DD
+  isFeatured: boolean; // "Venue Picks"
+  isExplicit: boolean;
+  thumbnailUrl: string | null; // only ever set for ONLINE_APPROVED (YouTube) songs
 }
 
 export interface TableDTO {
@@ -67,11 +90,29 @@ export interface QueueEntryDTO {
   position: number | null; // 1-based position among PENDING entries, null if not pending
   estimatedWaitSeconds: number | null;
   addedManually: boolean;
+  /** The version this entry will play: the operator-selected one, else the song's default. */
+  songVersion: SongVersionDTO | null;
+  keyShiftSemitones: number;
+  tempoPercent: number;
+  guideVocalEnabled: boolean;
+  rotationHold: boolean;
+  calledAt: string | null;
+  isFirstTimeSinger: boolean;
+  isRotationSuggested: boolean;
+  requestType: RequestType;
+  participantNames: string[];
+  privateNote: string | null;
+  stationName: string | null;
+  /** What the customer asked for at request time (the live values above are operator-controlled). */
+  requestedKeyOffsetSemitones: number;
+  requestedTempoPercent: number;
 }
 
 export interface NowPlayingDTO {
   queueEntry: QueueEntryDTO;
   playbackState: PlaybackState;
+  lyrics: LyricsDTO | null;
+  playbackMode: PlaybackMode;
 }
 
 export interface PlaybackState {
@@ -112,6 +153,7 @@ export interface QueueSnapshotDTO {
   nowPlaying: NowPlayingDTO | null;
   pending: QueueEntryDTO[];
   history: QueueEntryDTO[]; // most recent completed/skipped/no-show, capped
+  emergencyStopActive: boolean;
   serverTime: string;
 }
 
@@ -132,6 +174,11 @@ export interface DisplaySnapshotDTO {
   branding: VenueBrandingDTO;
   nowPlaying: NowPlayingDTO | null;
   onDeck: QueueEntryDTO | null; // next singer up, for "up next" teaser
+  upNext: UpcomingSingerDTO[]; // first few pending entries (names blanked in privacy mode)
+  announcement: SingerAnnouncementDTO;
+  privacyMode: boolean;
+  lyricsPosition: LyricsPosition;
+  emergencyStopActive: boolean;
   idlePromotions: PromotionDTO[];
   serverTime: string;
 }
@@ -145,12 +192,27 @@ export interface CreateRequestPayload {
   singerName: string;
   tableCode?: string | null;
   clientRequestId: string; // idempotency key generated on the customer device
+  // Request Station additions - all optional, the plain request flow never sends them.
+  versionId?: string | null;
+  requestType?: RequestType;
+  participantNames?: string[];
+  privateNote?: string | null;
+  keyOffsetSemitones?: number;
+  tempoPercent?: number;
+  stationName?: string | null;
 }
 
+/**
+ * Either the request landed in the queue (queueEntry/position/wait set), or
+ * the venue's acceptance rules parked it for an operator decision
+ * (awaitingApproval + pendingApprovalId, queue fields null).
+ */
 export interface CreateRequestResponse {
-  queueEntry: QueueEntryDTO;
-  position: number;
-  estimatedWaitSeconds: number;
+  awaitingApproval: boolean;
+  pendingApprovalId: string | null;
+  queueEntry: QueueEntryDTO | null;
+  position: number | null;
+  estimatedWaitSeconds: number | null;
 }
 
 export interface ReorderPayload {
@@ -238,6 +300,8 @@ export interface JoinVenuePayload {
   venueId: string;
   role: "customer" | "operator" | "display" | "admin";
   tableCode?: string | null;
+  /** Required for role "display": the pairing token from the admin's pairing link. */
+  displayToken?: string;
 }
 
 // ---------------------------------------------------------------------------
