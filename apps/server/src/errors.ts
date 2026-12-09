@@ -1,7 +1,7 @@
 /**
- * Typed application errors. Routes catch these (via the errorHandler
- * middleware) and turn them into the right HTTP status + a message that's
- * safe to show a customer or operator - never a raw stack trace.
+ * Typed application errors. Services throw these; the central error handler
+ * (middleware/errorHandler.ts) maps them to HTTP status codes and a stable
+ * machine-readable `code` the frontend can branch on.
  */
 export class AppError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -37,5 +37,11 @@ export class ConflictError extends AppError {
 export class AuthError extends AppError {
   constructor(message = "Invalid credentials") {
     super(message, 401, "AUTH_ERROR");
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = "Not authorized") {
+    super(message, 403, "FORBIDDEN");
   }
 }

@@ -197,6 +197,21 @@ export const SOCKET_EVENTS = {
   // Server -> everyone in venue: a brand-new request just landed (for toast/sound cues)
   REQUEST_CREATED: "request:created", // QueueEntryDTO
 
+  // Phase 2A (2A.12): server -> staff only - a request is waiting for an operator
+  // decision (MANUAL/HYBRID acceptance rules)
+  APPROVAL_NEEDED: "approval:needed", // PendingApprovalDTO
+
+  // Server -> a socket whose join:venue attempt failed authentication/authorization
+  // (bad or missing session cookie, venue mismatch, or an unrecognized/unpaired
+  // display token). The client never joined any room - only "customer" joins are
+  // unauthenticated by design.
+  JOIN_DENIED: "join:denied", // { reason: string }
+
+  // Battle of Eras live voting: staff get the full live tally, display/crowd get
+  // round state with tallies withheld until the operator reveals.
+  VOTING_ROUND_UPDATED: "voting:round-updated", // VotingRoundResultsDTO
+  VOTING_ROUND_PUBLIC: "voting:round-public", // VotingRoundResultsDTO (tally empty until revealed)
+
   // Generic connection health
   PING: "ping",
   PONG: "pong",
@@ -229,9 +244,159 @@ export interface JoinVenuePayload {
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-/** Average seconds a singer + song takes end-to-end (song + handoff buffer). */
+/** Average seconds a song takes when its real duration is unknown. */
 export const DEFAULT_SLOT_SECONDS = 240;
 
+/** Changeover time between singers, added on top of every song ahead in the queue. */
+export const HANDOFF_BUFFER_SECONDS = 30;
+
+/** Phase 1 helper, kept for callers that only know a count of singers ahead. */
 export function estimateWaitSeconds(positionAheadCount: number): number {
-  return positionAheadCount * DEFAULT_SLOT_SECONDS;
+  return positionAheadCount * (DEFAULT_SLOT_SECONDS + HANDOFF_BUFFER_SECONDS);
 }
+
+/**
+ * Wait estimate from the real durations of every song ahead (null = unknown,
+ * falls back to DEFAULT_SLOT_SECONDS) plus whatever is left of the song
+ * currently playing.
+ */
+export function estimateWaitSecondsForQueue(
+  aheadSongDurationsSeconds: Array<number | null>,
+  nowPlayingRemainingSeconds = 0
+): number {
+  const aheadTotal = aheadSongDurationsSeconds.reduce<number>(
+    (sum, d) => sum + (d ?? DEFAULT_SLOT_SECONDS) + HANDOFF_BUFFER_SECONDS,
+    0
+  );
+  return Math.max(0, Math.round(nowPlayingRemainingSeconds)) + aheadTotal;
+}
+
+// ---------------------------------------------------------------------------
+// Key / tempo control
+// ---------------------------------------------------------------------------
+
+export const KEY_SHIFT_MIN_SEMITONES = -6;
+export const KEY_SHIFT_MAX_SEMITONES = 6;
+export const KEY_SHIFT_STEP_SEMITONES = 1;
+export const TEMPO_MIN_PERCENT = 70;
+export const TEMPO_MAX_PERCENT = 130;
+export const TEMPO_STEP_PERCENT = 5;
+export const TEMPO_DEFAULT_PERCENT = 100;
+
+export function clampKeyShift(semitones: number): number {
+  return Math.max(KEY_SHIFT_MIN_SEMITONES, Math.min(KEY_SHIFT_MAX_SEMITONES, Math.round(semitones)));
+}
+
+export function clampTempoPercent(percent: number): number {
+  return Math.max(TEMPO_MIN_PERCENT, Math.min(TEMPO_MAX_PERCENT, Math.round(percent)));
+}
+
+// ---------------------------------------------------------------------------
+// Request station / free-text limits
+// ---------------------------------------------------------------------------
+
+export const PRIVATE_NOTE_MAX_LENGTH = 300;
+export const STATION_NAME_MAX_LENGTH = 60;
+export const PARTICIPANT_NAME_MAX_LENGTH = 60;
+export const MAX_PARTICIPANT_NAMES = 8;
+
+const UNSAFE_FREE_TEXT_PATTERNS: RegExp[] = [
+  /https?:\/\//i,
+  /\bwww\./i,
+  /<\s*script/i,
+  /\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/, // phone-number-shaped digit sequences
+  /\b(fuck|shit|bitch|asshole|cunt)\b/i,
+];
+
+/** Rejects links, script tags, phone numbers and obvious profanity in customer free text. */
+export function isFreeTextContentSafe(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return !UNSAFE_FREE_TEXT_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+// ---------------------------------------------------------------------------
+// Lyrics (LRC) helpers
+// ---------------------------------------------------------------------------
+
+export interface LyricCue {
+  timeSeconds: number;
+  text: string;
+}
+
+const LRC_TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+
+export function parseLrc(content: string): LyricCue[] {
+  const cues: LyricCue[] = [];
+  const lines = content.split(/\r\n|\r|\n/);
+  for (const line of lines) {
+    LRC_TIMESTAMP_RE.lastIndex = 0;
+    const matches = [...line.matchAll(LRC_TIMESTAMP_RE)];
+    if (matches.length === 0) continue;
+    const text = line.replace(LRC_TIMESTAMP_RE, "").trim();
+    for (const m of matches) {
+      const minutes = Number(m[1]);
+      const seconds = Number(m[2]);
+      const fraction = m[3] ? Number(m[3].padEnd(3, "0")) / 1e3 : 0;
+      if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) continue;
+      cues.push({ timeSeconds: minutes * 60 + seconds + fraction, text });
+    }
+  }
+  cues.sort((a, b) => a.timeSeconds - b.timeSeconds);
+  return cues;
+}
+
+const LRC_METADATA_TAG_RE = /\[[a-zA-Z]+:[^\]]*\]/g;
+
+export function lrcToPlainText(content: string): string {
+  return content
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.replace(LRC_TIMESTAMP_RE, "").replace(LRC_METADATA_TAG_RE, "").trim())
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
+
+export interface LyricHighlightState {
+  currentIndex: number;
+  currentLine: string | null;
+  upcomingLines: string[];
+}
+
+export function getLyricHighlightState(
+  cues: LyricCue[],
+  positionSeconds: number,
+  upcomingCount = 2
+): LyricHighlightState {
+  let currentIndex = -1;
+  for (let i = 0; i < cues.length; i++) {
+    if (cues[i].timeSeconds <= positionSeconds) currentIndex = i;
+    else break;
+  }
+  const currentLine = currentIndex >= 0 ? cues[currentIndex].text : null;
+  const upcomingLines = cues
+    .slice(currentIndex + 1, currentIndex + 1 + upcomingCount)
+    .map((c) => c.text)
+    .filter((t) => t.length > 0);
+  return { currentIndex, currentLine, upcomingLines };
+}
+
+export type PlaybackMode = "VIDEO_ONLY" | "AUDIO_LYRICS_SYNCED" | "AUDIO_LYRICS_PLAIN";
+
+export function computePlaybackMode(
+  versionKind: string | null,
+  lyrics: { format: string; cueCount: number; content: string } | null
+): PlaybackMode {
+  if (versionKind === "VIDEO_KARAOKE" || versionKind === "YOUTUBE_STREAM" || versionKind === null) return "VIDEO_ONLY";
+  if (lyrics && lyrics.format === "LRC" && lyrics.cueCount > 0) return "AUDIO_LYRICS_SYNCED";
+  if (lyrics && lyrics.content.trim().length > 0) return "AUDIO_LYRICS_PLAIN";
+  return "VIDEO_ONLY";
+}
+
+// ---------------------------------------------------------------------------
+// Later-phase DTOs, one file per feature area
+// ---------------------------------------------------------------------------
+
+export * from "./types/core";
+export * from "./types/customer";
+export * from "./types/admin";
+export * from "./types/voting";

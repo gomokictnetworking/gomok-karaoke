@@ -27,6 +27,11 @@ export function requireAuth(...allowedRoles: string[]) {
       if (allowedRoles.length > 0 && !allowedRoles.includes(payload.roleKey)) {
         return res.status(403).json({ error: "Insufficient permissions" });
       }
+      // A staff session is only valid for the venue it was issued for
+      // (SUPER_ADMIN spans venues).
+      if (req.venue && payload.roleKey !== "SUPER_ADMIN" && payload.venueId !== req.venue.id) {
+        return res.status(403).json({ error: "Not authorized for this venue" });
+      }
       req.auth = payload;
       next();
     } catch {

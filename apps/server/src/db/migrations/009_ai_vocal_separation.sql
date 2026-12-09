@@ -1,0 +1,25 @@
+-- GOMOK Karaoke - Phase 2B: AI vocal separation job pipeline.
+--
+-- `ai_jobs` already existed (Phase 1, migration 001) so a later phase
+-- wouldn't need a breaking migration - nothing read or wrote it until now
+-- (see docs/DATABASE.md, docs/ROADMAP.md). This adds two small, additive
+-- columns rather than changing anything that already exists:
+--
+--   result_version_id  - the specific song_versions row the generated
+--                         stems landed on. `result_media_file_id` already
+--                         existed but only points at ONE of the two output
+--                         files (the instrumental) - the admin UI needs a
+--                         way to find both stems (instrumental + guide
+--                         vocal) together without guessing which version
+--                         they ended up on.
+--   is_stub             - true only when this job ran through the
+--                         test-only stub pipeline (no real Demucs model
+--                         invoked - see apps/server/scripts/
+--                         separate_vocals.py and its README) instead of
+--                         real vocal separation. Defaults false; never set
+--                         true outside an explicit AI_SEPARATION_STUB=1
+--                         test run, and always surfaced honestly to the
+--                         admin (never hidden) so a stub result can never
+--                         be mistaken for a real, verified separation.
+alter table ai_jobs add column if not exists result_version_id uuid references song_versions(id) on delete set null;
+alter table ai_jobs add column if not exists is_stub boolean not null default false;

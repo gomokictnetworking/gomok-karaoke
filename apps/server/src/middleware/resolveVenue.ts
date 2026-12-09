@@ -18,7 +18,17 @@ export async function resolveVenue(req: Request, res: Response, next: NextFuncti
     if (!venue) {
       return res.status(503).json({ error: "No active venue is configured yet. Run the database seed first." });
     }
-    req.venue = { id: venue.id, tenantId: venue.tenant_id, slug: venue.slug, name: venue.name };
+    req.venue = {
+      id: venue.id,
+      tenantId: venue.tenant_id,
+      slug: venue.slug,
+      name: venue.name,
+      // Explicit content / parental controls (Category 11c): the row is
+      // already loaded above, so surfacing this here means every route that
+      // calls songService.search/discoverySections gets it for free instead
+      // of re-querying the venue.
+      hideExplicitContent: Boolean(venue.hide_explicit_content),
+    };
     next();
   } catch (err) {
     next(err);
@@ -29,7 +39,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      venue?: { id: string; tenantId: string; slug: string; name: string };
+      venue?: { id: string; tenantId: string; slug: string; name: string; hideExplicitContent: boolean };
     }
   }
 }
