@@ -151,10 +151,16 @@ export default function RequestClient() {
       {confirmation && (
         <div className="mb-4 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4">
           <p className="font-medium text-emerald-300">Request sent! 🎤</p>
-          <p className="mt-1 text-sm text-white/70">
-            You&apos;re number <span className="font-semibold text-white">{confirmation.position}</span> in the queue - roughly{" "}
-            {formatWait(confirmation.estimatedWaitSeconds)} until it&apos;s your turn.
-          </p>
+          {confirmation.awaitingApproval || confirmation.position === null ? (
+            <p className="mt-1 text-sm text-white/70">
+              The host will review your request shortly - you&apos;ll see it in the queue once it&apos;s approved.
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-white/70">
+              You&apos;re number <span className="font-semibold text-white">{confirmation.position}</span> in the queue - roughly{" "}
+              {formatWait(confirmation.estimatedWaitSeconds ?? 0)} until it&apos;s your turn.
+            </p>
+          )}
           <button onClick={() => setConfirmation(null)} className="mt-2 text-xs text-white/40 underline underline-offset-2">
             Request another song
           </button>
