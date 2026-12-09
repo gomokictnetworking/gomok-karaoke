@@ -1,0 +1,14 @@
+-- GOMOK Karaoke - desktop-shell self-pairing for its own built-in display.
+--
+-- Real Windows-pilot testing found the desktop shell's own "Open Display"
+-- button (apps/desktop/src/windows.ts openDisplayWindow, used for the PC's
+-- own HDMI/second-monitor output) never actually paired: main.ts always
+-- called it with pairingToken = null, so every launch showed the exact
+-- "Display not paired" screen the display-pairing feature (see the
+-- `displays` table, migration 001) shows for an unpaired screen. This adds
+-- one column so the desktop shell can find-or-create its OWN display row
+-- (via a new shell-secret-authenticated endpoint, admin.routes.ts
+-- POST /api/admin/displays/self) without colliding with a venue-created
+-- display that happens to share a name, and without needing an admin
+-- session the Console deliberately never has (section 13).
+alter table displays add column if not exists managed_by text;

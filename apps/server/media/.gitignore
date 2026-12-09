@@ -1,0 +1,7 @@
+# Everything under media/ is runtime data (uploaded songs, generated karaoke
+# tracks, promo assets) EXCEPT the small synthetic demo library, which is
+# checked in so the app has something real to play on first run.
+*
+!.gitignore
+!demo/
+!demo/**

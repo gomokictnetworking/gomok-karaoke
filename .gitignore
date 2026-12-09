@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+build/
+*.log
+.env
+.env.local
+.env.*.local
+# apps/server/media/.gitignore keeps the synthetic demo library while
+# ignoring real uploaded/generated media - see that file for details.
+*.tsbuildinfo
+.DS_Store

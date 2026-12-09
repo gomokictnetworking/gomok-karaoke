@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme {
+  /* Nightlife-dark operator/TV palette + a brighter customer-facing accent.
+     Venue branding (accentColor/primaryColor from the API) overrides these
+     per-venue at runtime via inline CSS variables - see VenueThemeProvider. */
+  --color-ink-950: #05050a;
+  --color-ink-900: #0b0b12;
+  --color-ink-800: #14141f;
+  --color-ink-700: #1d1d2c;
+  --color-ink-600: #2a2a3d;
+  --color-ink-500: #3d3d55;
+
+  --color-gold-400: #f0c94d;
+  --color-gold-500: #e6b800;
+  --color-gold-600: #c99900;
+
+  --font-display: "system-ui", sans-serif;
+}
+
+html,
+body {
+  background: var(--color-ink-950);
+  color: #f5f5fa;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-600);
+  border-radius: 999px;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--venue-accent, var(--color-gold-500)) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--venue-accent, var(--color-gold-500)) 0%, transparent);
+  }
+}
+.live-pulse {
+  animation: pulse-ring 1.8s ease-out infinite;
+}
