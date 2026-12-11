@@ -12,6 +12,8 @@ import { useCustomer } from "@/lib/customerSession";
 import { QUEUE_STATUS_LABELS, errorMessage, formatWait } from "@/lib/customerApi";
 import SongBrowser from "@/components/customer/SongBrowser";
 import RequestSheet from "@/components/customer/RequestSheet";
+import { Skeleton, cardClass, focusRing } from "@/components/customer/ui";
+import { IconCheck, IconChevronRight, IconClose, IconMic, IconQueue, IconStar, IconUser } from "@/components/customer/icons";
 
 const SINGER_NAME_KEY = "gomok:singerName";
 const MY_REQUESTS_KEY = "gomok:myRequests";
@@ -200,12 +202,24 @@ export default function RequestClient() {
   if (venueError) {
     return (
       <Centered>
-        <p className="text-white/70">Can&apos;t reach the karaoke system right now.</p>
-        <p className="mt-1 text-xs text-white/40">Ask a staff member to check the venue PC.</p>
+        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-white/10 text-white/40">
+          <IconMic className="h-5 w-5" />
+        </span>
+        <p className="font-medium text-white/85">Can&apos;t reach the karaoke system right now.</p>
+        <p className="mt-1 text-sm text-white/40">Ask a staff member to check the venue PC.</p>
       </Centered>
     );
   }
-  if (!venue) return <Centered>Loading…</Centered>;
+  if (!venue)
+    return (
+      <main role="status" aria-label="Loading" className="mx-auto max-w-md space-y-4 px-4 pt-6">
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-7 w-3/5" />
+        <Skeleton className="h-14 rounded-2xl" />
+        <Skeleton className="h-[60px] rounded-2xl" />
+        <Skeleton className="h-28 rounded-2xl" />
+      </main>
+    );
 
   const here = `/request${tableCode ? `?table=${encodeURIComponent(tableCode)}` : ""}`;
   const accountHref = customer ? "/account" : `/account?next=${encodeURIComponent(here)}`;
@@ -213,63 +227,95 @@ export default function RequestClient() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col overflow-x-hidden px-4 pb-10 pt-6">
-      <header className="mb-4 flex items-center justify-between gap-3">
+      <header className="mb-5 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold text-white">{venue.name}</h1>
-          <p className="text-xs text-white/40">{tableLabel ? tableLabel : tableCode ? `Table ${tableCode}` : "Karaoke requests"}</p>
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-(--color-gold-400)">
+            {tableLabel ? tableLabel : tableCode ? `Table ${tableCode}` : "Karaoke requests"}
+          </p>
+          <h1 className="mt-1 line-clamp-2 text-[22px] font-semibold leading-tight tracking-tight text-white">{venue.name}</h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {publicQueue && (
-            <div className="rounded-full bg-white/5 px-3 py-1 text-[11px] text-white/50">{publicQueue.pendingCount} in queue</div>
-          )}
-          <Link
-            href={accountHref}
-            className="max-w-28 truncate rounded-full border border-white/15 px-3 py-1 text-xs text-white/80 hover:border-(--color-gold-500)/50"
-          >
-            {session.status === "unknown" ? "Account" : customer ? customer.name?.split(" ")[0] || "My account" : "Sign in"}
-          </Link>
-        </div>
+        <Link
+          href={accountHref}
+          aria-label={customer ? "My account" : "Sign in"}
+          className={`flex h-11 shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-4 text-sm text-white/80 transition duration-150 hover:border-white/20 hover:text-white active:scale-95 ${focusRing}`}
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08]">
+            <IconUser className="h-4 w-4" />
+          </span>
+          <span className="max-w-20 truncate">
+            {session.status === "unknown" ? "Account" : customer ? customer.name?.split(" ")[0] || "Account" : "Sign in"}
+          </span>
+        </Link>
       </header>
 
-      {publicQueue?.nowPlaying && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-(--color-gold-500)/30 bg-(--color-gold-500)/10 px-3 py-2">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-(--color-gold-500) live-pulse" />
-          <p className="truncate text-xs text-(--color-gold-400)">
-            Now singing: <span className="text-white">{publicQueue.nowPlaying.singerName}</span> - {publicQueue.nowPlaying.songTitle}
-          </p>
-        </div>
-      )}
+      <div className={`${cardClass} mb-4 flex items-center gap-3 px-4 py-3`}>
+        <span
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+            publicQueue?.nowPlaying ? "live-pulse bg-(--color-gold-500) text-black" : "border border-white/10 text-white/40"
+          }`}
+        >
+          <IconMic className="h-3.5 w-3.5" />
+        </span>
+        <p className="min-w-0 flex-1 truncate text-sm">
+          {publicQueue?.nowPlaying ? (
+            <>
+              <span className="text-white/45">Now singing </span>
+              <span className="text-white">{publicQueue.nowPlaying.singerName}</span>
+              <span className="text-white/45"> · {publicQueue.nowPlaying.songTitle}</span>
+            </>
+          ) : (
+            <span className="text-white/45">{publicQueue ? "The stage is open" : "Connecting…"}</span>
+          )}
+        </p>
+        {publicQueue && (
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-white/50">
+            <IconQueue className="h-4 w-4" /> {publicQueue.pendingCount}
+            <span className="sr-only"> in queue</span>
+          </span>
+        )}
+      </div>
 
       {confirmation && (
-        <div role="status" className="mb-4 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4">
-          <p className="font-medium text-emerald-300">Request sent! 🎤</p>
-          <p className="mt-0.5 truncate text-sm text-white">{confirmation.song.title}</p>
+        <div role="status" className={`${cardClass} relative mb-4 overflow-hidden !border-(--color-gold-500)/30 p-5`}>
+          <div aria-hidden className="pointer-events-none absolute -right-10 -top-14 h-36 w-36 rounded-full bg-(--color-gold-500)/15 blur-2xl" />
+          <div className="relative flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-(--color-gold-500) text-black">
+              <IconCheck className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold tracking-tight text-white">Request sent</p>
+              <p className="truncate text-sm text-white/55">{confirmation.song.title}</p>
+            </div>
+          </div>
           {confirmation.res.awaitingApproval || confirmation.res.position === null ? (
-            <p className="mt-1 text-sm text-white/70">
+            <p className="relative mt-3 text-sm text-white/60">
               The host will review your request shortly - it&apos;ll join the queue once it&apos;s approved.
             </p>
           ) : (
-            <p className="mt-1 text-sm text-white/70">
+            <p className="relative mt-3 text-sm text-white/60">
               You&apos;re number <span className="font-semibold text-white">{confirmation.res.position}</span> in the queue - roughly{" "}
               {formatWait(confirmation.res.estimatedWaitSeconds ?? 0)} until it&apos;s your turn.
             </p>
           )}
-          <button onClick={() => setConfirmation(null)} className="mt-2 text-xs text-white/40 underline underline-offset-2">
-            Request another song
+          <button
+            onClick={() => setConfirmation(null)}
+            className={`relative mt-3 rounded-lg text-xs text-white/40 underline underline-offset-4 transition-colors duration-150 hover:text-white ${focusRing}`}
+          >
+            Dismiss
           </button>
         </div>
       )}
 
       {visibleTracked.length > 0 && (
-        <section aria-label="Your requests" className="mb-4 rounded-2xl border border-white/10 bg-white/5 p-3">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/40">Your requests</h2>
+        <section aria-label="Your requests" className={`${cardClass} mb-4 p-4`}>
+          <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">Your requests</h2>
           <ul className="space-y-2">
             {visibleTracked.map((t) => {
               const s = statuses[t.id];
               const status = s && s !== "gone" ? s : null;
               const finished = status && status.status !== "PENDING" && status.status !== "PLAYING";
               return (
-                <li key={t.id} className="flex items-center gap-3 rounded-xl bg-black/20 px-3 py-2">
+                <li key={t.id} className="flex min-h-14 items-center gap-3 rounded-xl border border-white/[0.06] bg-black/25 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-white">{t.songTitle}</div>
                     <div className="truncate text-xs text-white/40">
@@ -288,21 +334,25 @@ export default function RequestClient() {
                     <button
                       onClick={() => cancel(t.id)}
                       disabled={cancelling === t.id}
-                      className="shrink-0 rounded-full border border-white/15 px-3 py-1 text-xs text-white/70 disabled:opacity-50"
+                      className={`shrink-0 rounded-full border border-white/10 px-3.5 py-2 text-xs text-white/70 transition duration-150 hover:border-rose-300/40 hover:text-rose-200 active:scale-95 disabled:opacity-50 ${focusRing}`}
                     >
                       {cancelling === t.id ? "Cancelling…" : "Cancel"}
                     </button>
                   )}
                   {(finished || t.kind === "approval") && (
-                    <button onClick={() => dismissTracked(t.id)} aria-label={`Hide ${t.songTitle}`} className="shrink-0 px-1 text-white/30">
-                      ✕
+                    <button
+                      onClick={() => dismissTracked(t.id)}
+                      aria-label={`Hide ${t.songTitle}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/30 transition-colors duration-150 hover:text-white ${focusRing}`}
+                    >
+                      <IconClose className="h-4 w-4" />
                     </button>
                   )}
                 </li>
               );
             })}
           </ul>
-          {cancelError && <p className="mt-2 text-xs text-rose-400">{cancelError}</p>}
+          {cancelError && <p role="alert" className="mt-2 text-xs text-rose-300">{cancelError}</p>}
           {visibleTracked.some((t) => t.kind === "approval") && (
             <p className="mt-2 text-[11px] text-white/30">
               {customer ? (
@@ -320,23 +370,26 @@ export default function RequestClient() {
       {session.status === "anonymous" && (
         <Link
           href={accountHref}
-          className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm"
+          className={`group mb-5 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-3.5 text-sm transition-colors duration-150 hover:border-(--color-gold-500)/30 ${focusRing}`}
         >
-          <span className="text-white/60">Sign in to save favorites, see your history and earn points.</span>
-          <span className="shrink-0 text-(--color-gold-400)">Sign in →</span>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-(--color-gold-500)/10 text-(--color-gold-400)">
+            <IconStar className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1 text-white/55">Sign in to save favorites, track your history and earn points.</span>
+          <IconChevronRight className="h-4 w-4 shrink-0 text-white/30 transition-transform duration-150 group-hover:translate-x-0.5" />
         </Link>
       )}
 
       <SongBrowser initialQuery={initialQuery} onPick={setSelectedSong} />
 
-      <footer className="mt-8 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-white/30">
-        <Link href={`/v/${venue.slug}`} className="underline underline-offset-2">
+      <footer className="mt-10 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-white/35 [&_a]:rounded [&_a]:transition-colors [&_a]:duration-150 hover:[&_a]:text-white/70">
+        <Link href={`/v/${venue.slug}`} className={focusRing}>
           About {venue.name}
         </Link>
-        <Link href="/account/suggestions" className="underline underline-offset-2">
+        <Link href="/account/suggestions" className={focusRing}>
           Suggest a song
         </Link>
-        <Link href="/account/feedback" className="underline underline-offset-2">
+        <Link href="/account/feedback" className={focusRing}>
           Feedback
         </Link>
       </footer>
@@ -357,5 +410,5 @@ export default function RequestClient() {
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-screen items-center justify-center px-6 text-center text-white/60">{children}</div>;
+  return <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center text-white/60">{children}</div>;
 }

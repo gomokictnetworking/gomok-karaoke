@@ -15,7 +15,8 @@ import type {
   MenuCategoryDTO,
   MembershipTierDTO,
 } from "@gomok/shared";
-import { ApiError } from "./api";
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError } from "./api";
 
 /**
  * Shapes the backend returns without a named DTO in @gomok/shared, composed
@@ -133,3 +134,29 @@ export const QUEUE_STATUS_LABELS: Record<string, string> = {
   NO_SHOW: "Missed",
   REMOVED: "Removed",
 };
+
+/** GET `path` once (and on reload()); `null` path waits. Keeps the last good data while reloading. */
+export function useApiData<T>(path: string | null) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(path));
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!path) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    api
+      .get<T>(path)
+      .then((d) => !cancelled && setData(d))
+      .catch((err) => !cancelled && setError(errorMessage(err)))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [path, tick]);
+
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data, error, loading, reload, setData };
+}

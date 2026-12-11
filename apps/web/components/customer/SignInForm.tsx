@@ -10,7 +10,7 @@ import type {
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/customerApi";
 import { setSignedInCustomer } from "@/lib/customerSession";
-import { inputClass, labelClass, primaryButtonClass } from "./ui";
+import { FieldError, Segmented, focusRing, inputClass, labelClass, primaryButtonClass } from "./ui";
 
 /**
  * Passwordless sign-in: the customer gets a one-time code by email or SMS
@@ -79,12 +79,12 @@ export default function SignInForm({
 
   if (verification) {
     return (
-      <form onSubmit={confirm} className="space-y-3" aria-label="Enter verification code">
+      <form onSubmit={confirm} className="space-y-4" aria-label="Enter verification code">
         <p className="text-sm text-white/60">
           We sent a code to <span className="text-white">{destination.trim()}</span>.
         </p>
         {verification.debugCode && (
-          <p className="rounded-lg bg-white/5 px-3 py-2 text-xs text-white/50">
+          <p className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-xs text-white/50">
             Test server (no SMS/email gateway): your code is{" "}
             <span className="font-mono text-(--color-gold-400)">{verification.debugCode}</span>
           </p>
@@ -104,19 +104,15 @@ export default function SignInForm({
             className={`${inputClass} text-center font-mono text-2xl tracking-[0.4em]`}
           />
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-rose-400">
-            {error}
-          </p>
-        )}
+        {error && <FieldError>{error}</FieldError>}
         <button type="submit" disabled={busy} className={`${primaryButtonClass} w-full`}>
           {busy ? "Checking…" : "Sign in"}
         </button>
         <div className="flex justify-between text-xs text-white/40">
-          <button type="button" onClick={() => setVerification(null)} className="underline underline-offset-2">
+          <button type="button" onClick={() => setVerification(null)} className={`underline underline-offset-4 transition-colors duration-150 hover:text-white ${focusRing}`}>
             Change {channel === "PHONE" ? "number" : "email"}
           </button>
-          <button type="button" onClick={() => start()} disabled={busy} className="underline underline-offset-2">
+          <button type="button" onClick={() => start()} disabled={busy} className={`underline underline-offset-4 transition-colors duration-150 hover:text-white ${focusRing}`}>
             Send a new code
           </button>
         </div>
@@ -125,25 +121,20 @@ export default function SignInForm({
   }
 
   return (
-    <form onSubmit={start} className="space-y-3" aria-label="Sign in">
-      <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1">
-        {(["PHONE", "EMAIL"] as const).map((c) => (
-          <button
-            key={c}
-            type="button"
-            role="tab"
-            aria-selected={channel === c}
-            onClick={() => {
-              setChannel(c);
-              setDestination("");
-              setError(null);
-            }}
-            className={`rounded-lg py-2 text-sm font-medium ${channel === c ? "bg-white/15 text-white" : "text-white/50"}`}
-          >
-            {c === "PHONE" ? "Phone" : "Email"}
-          </button>
-        ))}
-      </div>
+    <form onSubmit={start} className="space-y-4" aria-label="Sign in">
+      <Segmented
+        label="Sign in with"
+        value={channel}
+        options={[
+          { value: "PHONE", label: "Phone" },
+          { value: "EMAIL", label: "Email" },
+        ]}
+        onChange={(c) => {
+          setChannel(c);
+          setDestination("");
+          setError(null);
+        }}
+      />
       <div>
         <label htmlFor="signin-destination" className={labelClass}>
           {channel === "PHONE" ? "Phone number" : "Email address"}
@@ -160,11 +151,7 @@ export default function SignInForm({
           className={inputClass}
         />
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-rose-400">
-          {error}
-        </p>
-      )}
+      {error && <FieldError>{error}</FieldError>}
       <button type="submit" disabled={busy} className={`${primaryButtonClass} w-full`}>
         {busy ? "Sending…" : "Send me a code"}
       </button>

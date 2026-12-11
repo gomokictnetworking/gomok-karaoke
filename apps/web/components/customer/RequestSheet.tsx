@@ -16,7 +16,8 @@ import {
 } from "@gomok/shared";
 import { api } from "@/lib/api";
 import { errorMessage, formatDuration } from "@/lib/customerApi";
-import { ExplicitBadge, Pill } from "./ui";
+import { ExplicitBadge, FieldError, Pill, Segmented, focusRing } from "./ui";
+import { IconClose, IconHeart, IconMinus, IconPlus } from "./icons";
 
 type Size = "phone" | "kiosk";
 
@@ -164,27 +165,28 @@ export default function RequestSheet({
   }
 
   const text = kiosk ? "text-lg" : "text-base";
-  const field = `w-full rounded-xl border border-white/10 bg-white/5 text-white placeholder:text-white/30 outline-none focus:border-(--color-gold-500)/60 ${
+  const field = `w-full rounded-2xl border border-white/10 bg-white/[0.04] text-white placeholder:text-white/25 transition-colors duration-150 hover:border-white/20 focus:border-(--color-gold-500)/60 ${focusRing} ${
     kiosk ? "px-5 py-4 text-xl" : "px-4 py-3"
   }`;
-  const label = `mb-1 block font-medium uppercase tracking-wide text-white/40 ${kiosk ? "text-sm" : "text-xs"}`;
+  const label = `mb-1.5 block font-medium uppercase text-white/40 ${kiosk ? "text-sm tracking-[0.14em]" : "text-[11px] tracking-[0.14em]"}`;
   const duration = formatDuration(song.durationSeconds);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="request-sheet-title"
         onClick={(e) => e.stopPropagation()}
-        className={`max-h-[92vh] w-full overflow-y-auto rounded-t-3xl border-t border-white/10 bg-(--color-ink-900) ${
-          kiosk ? "max-w-3xl p-8 pb-10" : "max-w-md p-5 pb-8"
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-[28px] border border-b-0 border-white/10 bg-(--color-ink-900) shadow-[0_-24px_60px_-20px_rgba(0,0,0,0.9)] ${
+          kiosk ? "max-w-3xl" : "max-w-md"
         }`}
       >
+        <div className={`min-h-0 flex-1 overflow-y-auto ${kiosk ? "px-8 pt-4" : "px-5 pt-3"}`}>
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/15" />
         <div className="mb-4 flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id="request-sheet-title" className={`font-semibold text-white ${kiosk ? "text-3xl" : "text-lg"}`}>
+            <h2 id="request-sheet-title" className={`font-semibold tracking-tight text-white ${kiosk ? "text-3xl" : "text-xl"}`}>
               {song.title}
               {song.isExplicit && <ExplicitBadge />}
             </h2>
@@ -192,7 +194,7 @@ export default function RequestSheet({
               {song.artist}
               {duration ? ` · ${duration}` : ""}
             </p>
-            <div className="mt-1 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
               {song.source === "ONLINE_APPROVED" && <Pill>Online video</Pill>}
               {song.isExplicit && <Pill>Explicit lyrics</Pill>}
             </div>
@@ -210,19 +212,23 @@ export default function RequestSheet({
               disabled={favBusy}
               aria-pressed={favorite.isFavorite}
               aria-label={favorite.isFavorite ? "Remove from favorites" : "Save to favorites"}
-              className={`shrink-0 rounded-full border px-3 py-2 text-lg leading-none ${
-                favorite.isFavorite ? "border-(--color-gold-500)/50 text-(--color-gold-400)" : "border-white/15 text-white/50"
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition duration-150 active:scale-95 ${focusRing} ${
+                favorite.isFavorite
+                  ? "border-(--color-gold-500)/40 bg-(--color-gold-500)/10 text-(--color-gold-400)"
+                  : "border-white/10 bg-white/[0.04] text-white/50 hover:text-white"
               }`}
             >
-              {favorite.isFavorite ? "♥" : "♡"}
+              <IconHeart filled={favorite.isFavorite} className="h-5 w-5" />
             </button>
           )}
           <button
             onClick={onClose}
             aria-label="Close"
-            className={`shrink-0 rounded-full border border-white/15 leading-none text-white/60 ${kiosk ? "px-5 py-4 text-xl" : "px-3 py-2"}`}
+            className={`flex shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/60 transition duration-150 hover:text-white active:scale-95 ${focusRing} ${
+              kiosk ? "h-16 w-16" : "h-11 w-11"
+            }`}
           >
-            ✕
+            <IconClose className={kiosk ? "h-7 w-7" : "h-5 w-5"} />
           </button>
         </div>
 
@@ -239,24 +245,19 @@ export default function RequestSheet({
           className={`${field} mb-4`}
         />
 
-        <span className={label} id="request-type-label">
-          Who&apos;s singing
-        </span>
-        <div role="radiogroup" aria-labelledby="request-type-label" className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-white/5 p-1">
-          {(["SOLO", "DUET", "GROUP"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="radio"
-              aria-checked={requestType === t}
-              onClick={() => changeType(t)}
-              className={`rounded-lg font-medium ${kiosk ? "py-4 text-lg" : "py-2 text-sm"} ${
-                requestType === t ? "bg-white/15 text-white" : "text-white/50"
-              }`}
-            >
-              {t === "SOLO" ? "Solo" : t === "DUET" ? "Duet" : "Group"}
-            </button>
-          ))}
+        <span className={label}>Who&apos;s singing</span>
+        <div className="mb-3">
+          <Segmented
+            label="Who's singing"
+            size={kiosk ? "lg" : "md"}
+            value={requestType}
+            onChange={changeType}
+            options={[
+              { value: "SOLO", label: "Solo" },
+              { value: "DUET", label: "Duet" },
+              { value: "GROUP", label: "Group" },
+            ]}
+          />
         </div>
         {requestType !== "SOLO" && (
           <div className="mb-4 space-y-2">
@@ -275,9 +276,9 @@ export default function RequestSheet({
                     type="button"
                     aria-label={`Remove singer ${i + 2}`}
                     onClick={() => setParticipants((prev) => prev.filter((_, j) => j !== i))}
-                    className="shrink-0 rounded-xl border border-white/10 px-3 text-white/50"
+                    className={`flex w-12 shrink-0 items-center justify-center rounded-2xl border border-white/10 text-white/50 transition-colors duration-150 hover:text-white ${focusRing}`}
                   >
-                    ✕
+                    <IconClose className="h-4 w-4" />
                   </button>
                 )}
               </div>
@@ -286,9 +287,9 @@ export default function RequestSheet({
               <button
                 type="button"
                 onClick={() => setParticipants((prev) => [...prev, ""])}
-                className={`text-(--color-gold-400) ${kiosk ? "text-lg" : "text-sm"}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg text-(--color-gold-400) transition-opacity duration-150 hover:opacity-80 ${focusRing} ${kiosk ? "text-lg" : "text-sm"}`}
               >
-                + Add another singer
+                <IconPlus className="h-4 w-4" /> Add another singer
               </button>
             )}
           </div>
@@ -301,7 +302,7 @@ export default function RequestSheet({
               {versions.map((v) => (
                 <label
                   key={v.id}
-                  className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 ${kiosk ? "py-4 text-lg" : "py-2.5 text-sm"} ${
+                  className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-(--color-gold-500)/60 ${kiosk ? "py-4 text-lg" : "py-3 text-sm"} ${
                     versionId === v.id ? "border-(--color-gold-500)/50 bg-(--color-gold-500)/10" : "border-white/10 bg-white/5"
                   }`}
                 >
@@ -310,8 +311,16 @@ export default function RequestSheet({
                     name="version"
                     checked={versionId === v.id}
                     onChange={() => setVersionId(v.id)}
-                    className="accent-(--color-gold-500)"
+                    className="sr-only"
                   />
+                  <span
+                    aria-hidden
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                      versionId === v.id ? "border-(--color-gold-500) bg-(--color-gold-500)" : "border-white/25"
+                    }`}
+                  >
+                    {versionId === v.id && <span className="h-2 w-2 rounded-full bg-black" />}
+                  </span>
                   <span className="min-w-0 flex-1 truncate text-white">{v.label}</span>
                   {v.hasGuideVocal && <Pill>Guide vocal</Pill>}
                   {v.isDefault && <Pill tone="gold">Default</Pill>}
@@ -360,26 +369,36 @@ export default function RequestSheet({
             />
           </div>
         ) : (
-          <button type="button" onClick={() => setShowNote(true)} className={`mb-4 text-white/50 underline underline-offset-2 ${kiosk ? "text-lg" : "text-sm"}`}>
-            Add a note for the host
+          <button
+            type="button"
+            onClick={() => setShowNote(true)}
+            className={`mb-4 inline-flex items-center gap-1.5 rounded-lg text-white/50 transition-colors duration-150 hover:text-white ${focusRing} ${kiosk ? "text-lg" : "text-sm"}`}
+          >
+            <IconPlus className="h-4 w-4" /> Add a note for the host
           </button>
         )}
 
-        {error && (
-          <p role="alert" className={`mb-3 text-rose-400 ${kiosk ? "text-lg" : "text-sm"}`}>
-            {error}
-          </p>
-        )}
-
-        <button
-          onClick={submit}
-          disabled={submitting || versions === null}
-          className={`w-full rounded-xl bg-(--color-gold-500) text-center font-semibold text-black disabled:opacity-50 ${
-            kiosk ? "py-6 text-2xl" : `py-4 ${text}`
+        </div>
+        <div
+          className={`border-t border-white/[0.06] bg-(--color-ink-900)/95 backdrop-blur ${
+            kiosk ? "px-8 pb-8 pt-4" : "px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3"
           }`}
         >
-          {submitting ? "Sending…" : "Submit Request"}
-        </button>
+          {error && (
+            <div className={`mb-3 ${kiosk ? "text-lg" : ""}`}>
+              <FieldError>{error}</FieldError>
+            </div>
+          )}
+          <button
+            onClick={submit}
+            disabled={submitting || versions === null}
+            className={`w-full rounded-2xl bg-(--color-gold-500) text-center font-semibold text-black shadow-[0_10px_30px_-12px_rgba(230,184,0,0.7)] transition duration-150 hover:bg-(--color-gold-400) active:scale-[0.98] disabled:opacity-40 ${focusRing} ${
+              kiosk ? "py-6 text-2xl" : `py-4 ${text}`
+            }`}
+          >
+            {submitting ? "Sending…" : versions === null ? "Loading options…" : "Submit request"}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -402,19 +421,19 @@ function Stepper({
   upDisabled: boolean;
   kiosk: boolean;
 }) {
-  const btn = `rounded-lg bg-white/10 font-semibold text-white disabled:opacity-30 ${kiosk ? "h-14 w-14 text-2xl" : "h-10 w-10 text-lg"}`;
+  const btn = `flex items-center justify-center rounded-xl bg-white/[0.08] text-white transition duration-150 hover:bg-white/[0.14] active:scale-95 disabled:opacity-25 ${focusRing} ${kiosk ? "h-14 w-14" : "h-11 w-11"}`;
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-2">
-      <div className={`mb-1 text-center uppercase tracking-wide text-white/40 ${kiosk ? "text-sm" : "text-[11px]"}`}>{label}</div>
+    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-2">
+      <div className={`mb-1.5 text-center uppercase tracking-[0.14em] text-white/40 ${kiosk ? "text-sm" : "text-[10px]"}`}>{label}</div>
       <div className="flex items-center justify-between gap-2">
         <button type="button" onClick={onDown} disabled={downDisabled} aria-label={`${label} down`} className={btn}>
-          −
+          <IconMinus className="h-4 w-4" />
         </button>
         <span className={`text-white ${kiosk ? "text-xl" : "text-sm"}`} aria-live="polite">
           {value}
         </span>
         <button type="button" onClick={onUp} disabled={upDisabled} aria-label={`${label} up`} className={btn}>
-          +
+          <IconPlus className="h-4 w-4" />
         </button>
       </div>
     </div>
