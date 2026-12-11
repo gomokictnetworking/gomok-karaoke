@@ -48,11 +48,24 @@ export default function StationsTab({ canManage, navigate }: ScreenProps) {
           list.length === 0 ? (
             <Empty title="No request stations" icon="⌂">Customers can still request from their phones via table QR codes.</Empty>
           ) : (
-            <DataTable head={["Station", "Linked table", ""]}>
+            <DataTable head={["Station", "Linked table", "Kiosk link", ""]}>
               {list.map((s) => (
                 <tr key={s.id}>
                   <td className="font-medium text-white">{s.name}</td>
                   <td className="text-white/55">{s.tableLabel ? `${s.tableLabel} (code ${s.tableCode})` : "-"}</td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <code className="font-mono text-xs text-white/45 select-all">/station?id={s.id.slice(0, 8)}…</code>
+                      <Button size="sm" onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(`${window.location.origin}/station?id=${s.id}`);
+                          toast.success("Kiosk link copied - open it on the station's tablet");
+                        } catch {
+                          toast.error("Couldn't access the clipboard");
+                        }
+                      }}>Copy link</Button>
+                    </div>
+                  </td>
                   <td className="text-right">
                     {canManage && (
                       <ConfirmButton small title={`Delete station "${s.name}"?`} message="Kiosks configured with this station name will no longer match a station." confirmLabel="Delete" onConfirm={async () => {

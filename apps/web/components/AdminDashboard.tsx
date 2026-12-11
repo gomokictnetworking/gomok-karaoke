@@ -186,7 +186,7 @@ export default function AdminDashboard({ user, onSignOut }: { user: AuthUser; on
               <div>
                 <h1 className="text-sm font-semibold text-white">{current?.label ?? "Admin"}</h1>
                 <p className="text-xs text-white/40">
-                  {user.email} ({user.roleKey}){!canManage && " · read-only"}
+                  {user.email} ({user.roleKey}){!canManage && " · limited access"}
                 </p>
               </div>
             </div>
