@@ -1,0 +1,35 @@
+# GOMOK Karaoke API + realtime server, for online hosting (Render, Railway,
+# Fly.io, a VPS, ...). Venue PC installs don't need this - they use the
+# Windows installer or the steps in docs/LOCAL_PC_SETUP.md.
+#
+# Build:  docker build -f Dockerfile.server -t gomok-server .
+# Run:    docker run -p 4000:4000 --env-file apps/server/.env gomok-server
+# On start it applies any new database migrations, then serves on $PORT.
+
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN npm ci --ignore-scripts
+COPY packages/shared packages/shared
+COPY apps/server apps/server
+RUN npm run build --workspace=packages/shared && npm run build --workspace=apps/server \
+ && npm prune --omit=dev --workspace=apps/server --workspace=packages/shared
+
+FROM node:22-bookworm-slim
+# ffmpeg is used for media probing and the AI separation fallback.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production PORT=4000 TRUST_PROXY=1 MEDIA_ROOT=/data/media LOGS_ROOT=/data/logs
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/packages/shared packages/shared
+COPY --from=build /app/apps/server/dist apps/server/dist
+COPY --from=build /app/apps/server/package.json apps/server/
+COPY --from=build /app/apps/server/scripts apps/server/scripts
+COPY --from=build /app/apps/server/media/demo /data/media/demo
+WORKDIR /app/apps/server
+EXPOSE 4000
+CMD ["sh", "-c", "node dist/db/migrate.js && node dist/index.js"]

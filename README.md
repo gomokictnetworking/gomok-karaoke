@@ -8,10 +8,13 @@ and all still working if the venue's internet goes down.
 Built by **GOMOK Multimedia Ventures**. First deployment: **Shaunz Karaoke
 Bar** (Lagos).
 
-> **Status: Phase 1 (Core MVP) — complete and usable end-to-end.** See
-> [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what's built vs. planned.
-> Nothing described as "done" here is a stub — see
-> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it was verified.
+> **Status: rebuilt from recovery (December 2026).** The backend covers every
+> phase: core queue, Phase 2A customer ecosystem (accounts, loyalty,
+> memberships, referrals, CRM, request stations), AI vocal separation, YouTube
+> discovery, display pairing and Battle of Eras live voting. The later-phase
+> web screens are being rebuilt. Runs on a venue PC or online, see
+> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Recovery provenance:
+> [recovery/README.md](recovery/README.md).
 
 ## What Phase 1 does
 
