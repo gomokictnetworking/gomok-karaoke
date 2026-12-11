@@ -26,7 +26,7 @@ import { fleetCheckinService } from "../services/fleetCheckinService";
 import { lyricsService } from "../services/lyricsService";
 import { authService } from "../services/authService";
 import { disconnectDisplayRoom } from "../realtime/io";
-import { requireUuidParams, resolveWithin } from "../utils/validation";
+import { isUuid, requireUuidParams, resolveWithin } from "../utils/validation";
 import { hasDangerousExtension, validateMediaFile } from "../utils/mediaValidation";
 import { logger, tailLogs } from "../utils/logger";
 
@@ -34,6 +34,39 @@ export const adminRoutes = Router();
 
 const ADMIN_ROLES = ["VENUE_ADMIN", "SUPER_ADMIN"];
 const ADMIN_OR_OPERATOR = [...ADMIN_ROLES, "OPERATOR"];
+
+/**
+ * Tenant guard for anything addressed by song / version / AI-job id. Songs
+ * belong to a tenant (null = shared global catalog), so in a multi-venue
+ * online install a venue's staff must never read or change another
+ * tenant's songs just by knowing an id. Ids that don't exist fall through to
+ * the route's own 404; malformed ids to its UUID check.
+ */
+function songTenantGuard(lookupSql: string, param: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = req.params[param];
+      if (!req.venue || !isUuid(id)) return next();
+      const { rows } = await pool.query<{ tenant_id: string | null }>(lookupSql, [id]);
+      const tenantId = rows[0]?.tenant_id;
+      if (rows[0] && tenantId !== null && tenantId !== req.venue.tenantId) {
+        return res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+adminRoutes.use("/songs/:id", songTenantGuard("select tenant_id from songs where id = $1", "id"));
+adminRoutes.use(
+  "/versions/:id",
+  songTenantGuard("select s.tenant_id from song_versions v join songs s on s.id = v.song_id where v.id = $1", "id")
+);
+adminRoutes.use(
+  "/ai-jobs/:id",
+  songTenantGuard("select s.tenant_id from ai_jobs j join songs s on s.id = j.song_id where j.id = $1", "id")
+);
 
 /**
  * Builds the `col = $n` list for a PATCH from whichever camelCase keys the

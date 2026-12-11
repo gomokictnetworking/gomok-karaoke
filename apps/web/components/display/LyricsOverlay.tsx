@@ -7,7 +7,7 @@ import { getLyricHighlightState, lrcToPlainText, parseLrc } from "@gomok/shared"
 const PLACEMENT: Record<LyricsPosition, string> = {
   TOP: "items-start pt-[9vh]",
   CENTER: "items-center",
-  BOTTOM: "items-end pb-[16vh]",
+  BOTTOM: "items-end pb-[30vh]",
 };
 
 /**

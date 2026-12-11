@@ -63,7 +63,22 @@ export function useDisplayFeed(venueId: string | null, token: string | null) {
       .get<{ results: VotingRoundResultsDTO | null; competitionName: string | null }>("/api/voting/public/current-round")
       .then((r) => {
         competitionNameRef.current = r.competitionName;
-        setVoting(r.results ? { results: r.results, competitionName: r.competitionName, receivedAt: Date.now() } : null);
+        // A reveal is a live moment: after a TV refresh, an already-revealed round isn't replayed.
+        const alreadyRevealed = r.results?.round.status === "REVEALED";
+        setVoting((prev) =>
+          r.results
+            ? {
+                results: r.results,
+                competitionName: r.competitionName,
+                receivedAt:
+                  prev?.results.round.id === r.results.round.id && prev.results.round.status === r.results.round.status
+                    ? prev.receivedAt
+                    : alreadyRevealed
+                      ? 0
+                      : Date.now(),
+              }
+            : null
+        );
       })
       .catch(() => undefined);
   }, []);
