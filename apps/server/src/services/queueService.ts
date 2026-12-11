@@ -42,6 +42,7 @@ import { acceptanceService } from "./acceptanceService";
 import { membershipService } from "./membershipService";
 import { queuePrivilegeService } from "./queuePrivilegeService";
 import { customerService } from "./customerService";
+import { loyaltyService } from "./loyaltyService";
 
 const DUPLICATE_WINDOW_MINUTES = 10;
 const HISTORY_LIMIT = 25;
@@ -1193,6 +1194,25 @@ async function transitionToTerminal(
       ]
     );
   });
+
+  // Loyalty: a completed song earns the singer's linked customer account
+  // PERFORMANCE points. Best effort - never blocks the operator's action.
+  if (status === "COMPLETED") {
+    await awardPerformancePoints(venueId, queueEntryId).catch((err) =>
+      logger.warn("failed to award performance points", { error: String(err), venueId, queueEntryId })
+    );
+  }
+}
+
+async function awardPerformancePoints(venueId: string, queueEntryId: string): Promise<void> {
+  const { rows } = await pool.query<{ customer_id: string | null }>(
+    `select sr.customer_id from queue q join song_requests sr on sr.id = q.song_request_id
+     where q.id = $1 and q.venue_id = $2`,
+    [queueEntryId, venueId]
+  );
+  const customerId = rows[0]?.customer_id;
+  if (!customerId) return;
+  await loyaltyService.earn(customerId, venueId, "PERFORMANCE", { relatedType: "QUEUE", relatedId: queueEntryId });
 }
 
 /**

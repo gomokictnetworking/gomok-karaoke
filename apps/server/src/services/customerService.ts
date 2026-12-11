@@ -17,6 +17,7 @@ import { AuthError, NotFoundError, ValidationError } from "../errors";
 import { isProduction } from "../env";
 import { logger } from "../utils/logger";
 import { songService } from "./songService";
+import { loyaltyService } from "./loyaltyService";
 
 const VERIFICATION_CODE_TTL_MINUTES = 10;
 const VERIFICATION_MAX_ATTEMPTS = 5;
@@ -254,6 +255,19 @@ export const customerService = {
 
   async recordVisit(venueId: string, customerId: string): Promise<void> {
     await recordVisit(pool, customerId, venueId);
+    // Loyalty: VISIT points at most once per venue per day, however many
+    // times the customer signs in. Best effort.
+    try {
+      const { rows } = await pool.query(
+        `select 1 from loyalty_transactions
+         where customer_id = $1 and venue_id = $2 and type = 'EARN' and related_type = 'VISIT'
+           and created_at >= date_trunc('day', now())`,
+        [customerId, venueId]
+      );
+      if (!rows[0]) await loyaltyService.earn(customerId, venueId, "VISIT", { relatedType: "VISIT" });
+    } catch (err) {
+      logger.warn("failed to award visit points", { error: String(err), venueId, customerId });
+    }
   },
 
   async addFavorite(customerId: string, songId: string): Promise<void> {
