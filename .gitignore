@@ -10,3 +10,6 @@ build/
 # ignoring real uploaded/generated media - see that file for details.
 *.tsbuildinfo
 .DS_Store
+
+# local QA scratch copies
+apps/.web-qa-mirror-*/

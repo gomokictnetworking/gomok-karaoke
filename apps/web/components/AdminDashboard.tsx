@@ -122,12 +122,14 @@ export default function AdminDashboard({ user, onSignOut }: { user: AuthUser; on
     return () => window.removeEventListener("hashchange", sync);
   }, []);
 
-  const current = allowed.find((s) => s.key === active) ?? allowed[0];
+  const activeKey = active.split("?")[0];
+  const current = allowed.find((s) => s.key === activeKey) ?? allowed[0];
 
   function navigate(key: string) {
     window.location.hash = key;
     setActive(key);
     setMenuOpen(false);
+    window.scrollTo({ top: 0 });
   }
 
   const Screen = current?.component;
@@ -153,8 +155,10 @@ export default function AdminDashboard({ user, onSignOut }: { user: AuthUser; on
                       <button
                         onClick={() => navigate(s.key)}
                         aria-current={current?.key === s.key ? "page" : undefined}
-                        className={`w-full rounded-lg px-3 py-1.5 text-left text-sm ${
-                          current?.key === s.key ? "bg-(--color-gold-500) font-medium text-black" : "text-white/60 hover:bg-white/5 hover:text-white"
+                        className={`relative w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-(--color-gold-500)/60 focus-visible:outline-none ${
+                          current?.key === s.key
+                            ? "bg-white/[0.07] font-medium text-white before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-(--color-gold-500)"
+                            : "text-white/55 hover:bg-white/[0.04] hover:text-white"
                         }`}
                       >
                         {s.label}

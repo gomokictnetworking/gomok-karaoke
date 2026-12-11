@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 import type { NowPlayingDTO } from "@gomok/shared";
 import { sendPlaybackCommand, useLivePlaybackProgress } from "@/lib/useQueue";
 import { queueActions } from "@/lib/queueActions";
-import { ApiError } from "@/lib/api";
+import PerformanceControls, { versionSummary } from "./operator/PerformanceControls";
+import { Badge, errorMessage, formatClock } from "./operator/ui";
 
-function fmt(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${r.toString().padStart(2, "0")}`;
-}
+const MODE_LABEL: Record<string, string> = {
+  VIDEO_ONLY: "Video",
+  AUDIO_LYRICS_SYNCED: "Audio + synced lyrics",
+  AUDIO_LYRICS_PLAIN: "Audio + lyrics",
+};
 
 export default function NowPlayingPanel({
   nowPlaying,
@@ -25,86 +25,130 @@ export default function NowPlayingPanel({
   const [paused, setPaused] = useState(false);
   const [volume, setVolume] = useState(80);
   const [muted, setMuted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const liveProgress = useLivePlaybackProgress();
+  const entryId = nowPlaying?.queueEntry.id;
 
   useEffect(() => {
     setPaused(false);
     setVolume(nowPlaying?.playbackState.volume ?? 80);
     setMuted(false);
-  }, [nowPlaying?.queueEntry.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryId]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 2000);
+    return () => clearInterval(t);
+  }, []);
 
   async function endCurrent(action: "complete" | "skip") {
     if (!nowPlaying) return;
+    setBusy(true);
     try {
       sendPlaybackCommand({ type: "STOP", queueEntryId: nowPlaying.queueEntry.id });
       await queueActions[action](nowPlaying.queueEntry.id);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Could not update playback");
+      onError(errorMessage(err, "Could not update playback"));
+    } finally {
+      setBusy(false);
     }
   }
 
   if (!nowPlaying) {
     return (
-      <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
-        <p className="text-white/40">Nothing playing right now</p>
-        <p className="mt-1 text-xs text-white/25">Press ▶ Play on a queued singer to start</p>
-      </div>
+      <section className="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-transparent p-8 text-center">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-2xl text-white/30">♪</div>
+        <p className="text-lg font-medium tracking-tight text-white/70">The stage is quiet</p>
+        <p className="mt-1 text-sm text-white/35">Press ▶ Play on a queued singer to start the show.</p>
+      </section>
     );
   }
 
   const { queueEntry } = nowPlaying;
-  const duration = liveProgress?.durationSeconds ?? nowPlaying.playbackState.durationSeconds ?? queueEntry.song.durationSeconds ?? 0;
-  const position = liveProgress && liveProgress.queueEntryId === queueEntry.id ? liveProgress.positionSeconds : nowPlaying.playbackState.positionSeconds;
+  const live = liveProgress && liveProgress.queueEntryId === queueEntry.id ? liveProgress : null;
+  const displayAlive = !!live && now - live.receivedAt < 6000;
+  const duration = live?.durationSeconds ?? nowPlaying.playbackState.durationSeconds ?? queueEntry.song.durationSeconds ?? 0;
+  const position = live ? live.positionSeconds : nowPlaying.playbackState.positionSeconds;
   const remaining = Math.max(0, duration - position);
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+  const ended = duration > 0 && remaining < 1.5 && !!live;
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-(--color-gold-500)/25 bg-(--color-gold-500)/[0.06] p-5">
-      <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-(--color-gold-400)">
-        <span className="h-2 w-2 rounded-full bg-(--color-gold-500) live-pulse" /> Now Playing
+    <section className="relative flex flex-col overflow-hidden rounded-2xl border border-(--color-gold-500)/25 bg-gradient-to-br from-(--color-gold-500)/[0.10] via-(--color-ink-900) to-(--color-ink-950) p-5 shadow-[0_30px_60px_-30px_rgba(230,184,0,0.25)]">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-(--color-gold-400)">
+          <span className="live-pulse h-2 w-2 rounded-full bg-(--color-gold-500)" /> Now playing
+        </div>
+        <div className="flex items-center gap-1.5 text-[11px] text-white/40">
+          <span className={`h-1.5 w-1.5 rounded-full ${displayAlive ? "bg-emerald-400" : "bg-white/25"}`} />
+          {displayAlive ? "Display playing" : "Waiting for display"}
+        </div>
       </div>
-      <h2 className="truncate text-2xl font-semibold text-white">{queueEntry.song.title}</h2>
+      <h2 className="truncate text-3xl font-semibold tracking-tight text-white">{queueEntry.song.title}</h2>
       <p className="truncate text-white/50">{queueEntry.song.artist}</p>
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-white/60">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-white/55">
         <span>
-          🎤 <span className="text-white">{queueEntry.singerName}</span>
+          <span className="text-white/35">Singer</span> <span className="font-medium text-white">{queueEntry.singerName}</span>
+          {queueEntry.participantNames.length > 0 && <span className="text-white/50"> + {queueEntry.participantNames.join(", ")}</span>}
         </span>
-        {queueEntry.tableLabel && <span>📍 {queueEntry.tableLabel}</span>}
-        <span>⏱ {fmt(duration)}</span>
+        {queueEntry.tableLabel && <span className="text-white/45">{queueEntry.tableLabel}</span>}
+        <Badge>{versionSummary(queueEntry.songVersion)}</Badge>
+        <Badge>{MODE_LABEL[nowPlaying.playbackMode] ?? nowPlaying.playbackMode}</Badge>
+        {queueEntry.stationName && <Badge>{queueEntry.stationName}</Badge>}
+      </div>
+      {queueEntry.privateNote && <p className="mt-2 text-sm italic text-white/55">“{queueEntry.privateNote}”</p>}
+
+      <div className="mt-5">
+        <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="h-full rounded-full bg-(--color-gold-500) transition-[width] duration-700 ease-linear" style={{ width: `${pct}%` }} />
+        </div>
+        <input
+          type="range"
+          aria-label="Seek"
+          disabled={!canManage}
+          min={0}
+          max={Math.max(duration, 1)}
+          step={1}
+          value={Math.min(position, duration)}
+          onChange={(e) => sendPlaybackCommand({ type: "SEEK", queueEntryId: queueEntry.id, seekSeconds: Number(e.target.value) })}
+          className="relative -mt-2.5 h-3 w-full cursor-pointer appearance-none bg-transparent opacity-0 disabled:cursor-default"
+        />
+        <div className="mt-0.5 flex justify-between text-xs tabular-nums text-white/40">
+          <span>{formatClock(position)}</span>
+          <span>{ended ? "Ended on display" : `-${formatClock(remaining)}`}</span>
+        </div>
       </div>
 
-      <div className="mt-4">
-        <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-(--color-gold-500) transition-all" style={{ width: `${pct}%` }} />
+      {ended && canManage && (
+        <div className="mt-3 rounded-xl border border-(--color-gold-500)/25 bg-(--color-gold-500)/[0.06] px-3 py-2 text-sm text-(--color-gold-400)">
+          The track has finished on the display. Mark it completed to move on.
         </div>
-        <div className="mt-1 flex justify-between text-xs text-white/40">
-          <span>{fmt(position)}</span>
-          <span>-{fmt(remaining)}</span>
-        </div>
-      </div>
+      )}
 
       {canManage && (
         <>
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            <BigButton
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <TransportButton
               onClick={() => {
                 const next = !paused;
                 setPaused(next);
                 sendPlaybackCommand({ type: next ? "PAUSE" : "RESUME", queueEntryId: queueEntry.id });
               }}
+              variant="primary"
             >
-              {paused ? "▶ Resume" : "⏸ Pause"}
-            </BigButton>
-            <BigButton onClick={() => endCurrent("skip")} variant="ghost">
-              ⏭ Skip
-            </BigButton>
-            <BigButton onClick={() => endCurrent("complete")} variant="success">
-              ✓ Mark Completed
-            </BigButton>
-            <BigButton onClick={() => window.open("/display", "gomok-display", "noopener")} variant="ghost">
-              ⛶ Fullscreen Output
-            </BigButton>
+              {paused ? "▶ Resume" : "❚❚ Pause"}
+            </TransportButton>
+            <TransportButton onClick={() => sendPlaybackCommand({ type: "SEEK", queueEntryId: queueEntry.id, seekSeconds: 0 })}>
+              ⟲ Restart
+            </TransportButton>
+            <TransportButton disabled={busy} onClick={() => endCurrent("skip")}>
+              Skip
+            </TransportButton>
+            <TransportButton disabled={busy} onClick={() => endCurrent("complete")} variant="gold">
+              ✓ Completed
+            </TransportButton>
           </div>
 
           <div className="mt-4 flex items-center gap-3">
@@ -114,13 +158,14 @@ export default function NowPlayingPanel({
                 setMuted(next);
                 sendPlaybackCommand({ type: next ? "MUTE" : "UNMUTE", queueEntryId: queueEntry.id });
               }}
-              className="text-lg text-white/70"
-              aria-label="Mute"
+              className={`w-14 rounded-lg px-2 py-1 text-xs transition-colors ${muted ? "bg-rose-500/15 text-rose-200" : "bg-white/[0.05] text-white/60 hover:text-white"}`}
+              aria-label={muted ? "Unmute" : "Mute"}
             >
-              {muted ? "🔇" : "🔊"}
+              {muted ? "Muted" : "Mute"}
             </button>
             <input
               type="range"
+              aria-label="Volume"
               min={0}
               max={100}
               value={volume}
@@ -129,46 +174,42 @@ export default function NowPlayingPanel({
                 setVolume(v);
                 sendPlaybackCommand({ type: "VOLUME", queueEntryId: queueEntry.id, volume: v });
               }}
-              className="h-2 flex-1 accent-(--color-gold-500)"
+              className="h-1.5 flex-1 accent-(--color-gold-500)"
             />
-            <span className="w-8 text-right text-xs text-white/40">{volume}</span>
+            <span className="w-8 text-right text-xs tabular-nums text-white/40">{volume}</span>
           </div>
 
-          <div className="mt-2 flex items-center gap-3">
-            <span className="text-xs text-white/30">Seek</span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(duration, 1)}
-              value={Math.min(position, duration)}
-              onChange={(e) =>
-                sendPlaybackCommand({ type: "SEEK", queueEntryId: queueEntry.id, seekSeconds: Number(e.target.value) })
-              }
-              className="h-2 flex-1 accent-white/60"
-            />
+          <div className="mt-5 border-t border-white/[0.07] pt-4">
+            <PerformanceControls entry={queueEntry} onError={onError} />
           </div>
         </>
       )}
-    </div>
+    </section>
   );
 }
 
-function BigButton({
+function TransportButton({
   children,
   onClick,
-  variant = "default",
+  disabled,
+  variant = "ghost",
 }: {
   children: React.ReactNode;
   onClick: () => void;
-  variant?: "default" | "ghost" | "success";
+  disabled?: boolean;
+  variant?: "ghost" | "primary" | "gold";
 }) {
   const styles = {
-    default: "bg-white text-black",
-    ghost: "border border-white/15 bg-white/5 text-white",
-    success: "bg-emerald-500 text-black",
+    ghost: "border border-white/12 bg-white/[0.05] text-white hover:bg-white/10",
+    primary: "bg-white text-black hover:bg-white/90",
+    gold: "bg-(--color-gold-500) text-black hover:bg-(--color-gold-400)",
   }[variant];
   return (
-    <button onClick={onClick} className={`rounded-xl px-4 py-3 text-sm font-semibold ${styles}`}>
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-(--color-gold-500)/60 active:scale-[0.97] disabled:opacity-40 ${styles}`}
+    >
       {children}
     </button>
   );

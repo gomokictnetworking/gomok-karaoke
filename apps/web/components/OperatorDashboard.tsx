@@ -1,25 +1,69 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import type { PendingApprovalDTO } from "@gomok/shared";
 import type { AuthUser } from "@/lib/useAuth";
 import { useVenue } from "@/lib/useVenue";
 import { useQueue } from "@/lib/useQueue";
-import { queueActions } from "@/lib/queueActions";
-import { ApiError } from "@/lib/api";
+import { approvalActions, queueActions } from "@/lib/queueActions";
 import NowPlayingPanel from "./NowPlayingPanel";
 import QueueRow from "./QueueRow";
 import AddSongModal from "./AddSongModal";
+import PendingApprovalsPanel from "./operator/PendingApprovalsPanel";
+import PlayLogPanel from "./operator/PlayLogPanel";
+import { EmergencyBanner, EmergencyStopButton, StageSettingsPanel } from "./operator/StageControls";
+import { EmptyState, InlineError, Panel, Skeleton, errorMessage } from "./operator/ui";
 
 const MANAGE_ROLES = new Set(["OPERATOR", "VENUE_ADMIN", "SUPER_ADMIN"]);
+const APPROVAL_POLL_MS = 30_000;
 
 export default function OperatorDashboard({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
-  const { venue } = useVenue();
-  const { snapshot, connected } = useQueue(venue?.id ?? null);
+  const { venue, error: venueError } = useVenue();
   const [showAddSong, setShowAddSong] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<PendingApprovalDTO[]>([]);
+  const [approvalsLoading, setApprovalsLoading] = useState(true);
+  const [approvalsError, setApprovalsError] = useState<string | null>(null);
   const canManage = MANAGE_ROLES.has(user.roleKey);
+
+  const loadApprovals = useCallback(() => {
+    approvalActions
+      .list()
+      .then((list) => {
+        setApprovals(list);
+        setApprovalsError(null);
+      })
+      .catch((err) => setApprovalsError(errorMessage(err, "Could not load pending approvals")))
+      .finally(() => setApprovalsLoading(false));
+  }, []);
+
+  const { snapshot, connected, loadError, joinDenied, refresh } = useQueue(venue?.id ?? null, {
+    onApprovalNeeded: (a) => {
+      setApprovals((prev) => (prev.some((p) => p.id === a.id) ? prev : [...prev, a]));
+      setToast(`Approval needed: ${a.songTitle} for ${a.singerName}`);
+    },
+    onRequestCreated: (e) => setToast(`New request: ${e.song.title} for ${e.singerName}`),
+  });
+
+  // Another operator may decide an approval; a fresh snapshot is the cue to re-read the list.
+  useEffect(() => {
+    loadApprovals();
+  }, [loadApprovals, snapshot?.serverTime]);
+
+  useEffect(() => {
+    const t = setInterval(loadApprovals, APPROVAL_POLL_MS);
+    return () => clearInterval(t);
+  }, [loadApprovals]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -27,106 +71,119 @@ export default function OperatorDashboard({ user, onSignOut }: { user: AuthUser;
     const { active, over } = event;
     if (!over || active.id === over.id || !snapshot) return;
     const ids = snapshot.pending.map((e) => e.id);
-    const oldIndex = ids.indexOf(String(active.id));
     const newIndex = ids.indexOf(String(over.id));
-    if (oldIndex === -1 || newIndex === -1) return;
-    arrayMove(ids, oldIndex, newIndex); // purely for a snappy feel; the server snapshot is what actually re-renders the list
+    if (newIndex === -1) return;
     try {
       await queueActions.move(String(active.id), newIndex);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not reorder");
+      setError(errorMessage(err, "Could not reorder"));
     }
   }
 
+  const pending = snapshot?.pending ?? [];
+  const totalWaitMin = pending.length > 0 ? Math.round((pending[pending.length - 1].estimatedWaitSeconds ?? 0) / 60) : 0;
+
   return (
-    <div className="min-h-screen bg-(--color-ink-950) p-4 lg:p-6">
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,rgba(230,184,0,0.06),transparent_55%)] p-4 lg:p-6">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold text-white">{venue?.name ?? "GOMOK Karaoke"} - Operator Station</h1>
-          <div className="flex items-center gap-2 text-xs text-white/40">
-            <span className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-400" : "bg-rose-400"}`} />
-            {connected ? "Live" : "Reconnecting…"} · signed in as {user.email} ({user.roleKey})
+          <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-(--color-gold-400)/80">Operator station</div>
+          <h1 className="text-2xl font-semibold tracking-tight text-white">{venue?.name ?? "GOMOK Karaoke"}</h1>
+          <div className="mt-0.5 flex items-center gap-2 text-xs text-white/40">
+            <span className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-400" : "bg-rose-400 animate-pulse"}`} />
+            {connected ? "Live" : "Reconnecting…"} · {user.email}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <nav className="flex flex-wrap items-center gap-2">
           {canManage && (
             <button
               onClick={() => setShowAddSong(true)}
-              className="rounded-xl bg-(--color-gold-500) px-4 py-2.5 text-sm font-semibold text-black"
+              className="rounded-xl bg-(--color-gold-500) px-4 py-2.5 text-sm font-semibold text-black shadow-[0_8px_24px_-10px_rgba(230,184,0,0.6)] transition-all duration-150 hover:bg-(--color-gold-400) active:scale-[0.98]"
             >
-              + Add Song
+              + Add song
             </button>
           )}
-          <a href="/admin" className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white/70">
+          {canManage && <EmergencyStopButton active={!!snapshot?.emergencyStopActive} onError={setError} />}
+          <Link href="/operator/voting" className={navLink}>
+            Live voting
+          </Link>
+          <Link href="/admin" className={navLink}>
             Admin
-          </a>
-          <button onClick={onSignOut} className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white/70">
+          </Link>
+          <button onClick={onSignOut} className={navLink}>
             Sign out
           </button>
-        </div>
+        </nav>
       </header>
 
-      {error && (
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm text-rose-300">
-          {error}
-          <button onClick={() => setError(null)} className="text-rose-300/60">
-            ✕
-          </button>
-        </div>
-      )}
+      {snapshot?.emergencyStopActive && canManage && <EmergencyBanner onError={setError} />}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-        <NowPlayingPanel nowPlaying={snapshot?.nowPlaying ?? null} canManage={canManage} onError={setError} />
+      <div className="mb-4 space-y-2 empty:hidden">
+        {venueError && <InlineError message={`Can't reach the karaoke server: ${venueError}`} />}
+        {loadError && <InlineError message={loadError} />}
+        {joinDenied && <InlineError message={`Live updates unavailable: ${joinDenied}. Try signing in again.`} />}
+        {error && <InlineError message={error} onDismiss={() => setError(null)} />}
+      </div>
 
-        <div className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold text-white">Queue ({snapshot?.pending.length ?? 0})</h2>
-          </div>
-
-          {!snapshot || snapshot.pending.length === 0 ? (
-            <p className="py-8 text-center text-sm text-white/30">No one in the queue yet.</p>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+        <div className="flex flex-col gap-5">
+          {snapshot ? (
+            <NowPlayingPanel nowPlaying={snapshot.nowPlaying} canManage={canManage} onError={setError} />
           ) : (
-            <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-              <SortableContext items={snapshot.pending.map((e) => e.id)} strategy={verticalListSortingStrategy}>
-                <ul className="flex-1 space-y-2 overflow-y-auto">
-                  {snapshot.pending.map((entry, idx) => (
-                    <QueueRow
-                      key={entry.id}
-                      entry={entry}
-                      isFirst={idx === 0}
-                      isLast={idx === snapshot.pending.length - 1}
-                      canManage={canManage}
-                      hasNowPlaying={!!snapshot.nowPlaying}
-                      onError={setError}
-                    />
-                  ))}
-                </ul>
-              </SortableContext>
-            </DndContext>
+            <Skeleton className="h-[300px] rounded-2xl" />
           )}
+          <PendingApprovalsPanel
+            pending={approvals}
+            loading={approvalsLoading}
+            loadError={approvalsError}
+            canManage={canManage}
+            onChanged={loadApprovals}
+            onError={setError}
+          />
+          <StageSettingsPanel roleKey={user.roleKey} onError={setError} onRotationChanged={refresh} />
+        </div>
+
+        <div className="flex flex-col gap-5">
+          <Panel
+            title={`Queue · ${pending.length}`}
+            right={pending.length > 1 && totalWaitMin > 0 ? <span className="text-xs text-white/35">last in line sings in ~{totalWaitMin} min</span> : null}
+          >
+            {!snapshot ? (
+              <div className="space-y-2">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-14" />
+                ))}
+              </div>
+            ) : pending.length === 0 ? (
+              <EmptyState icon="♫" title="No one in the queue yet" hint="Requests from table QR codes and request stations land here live. Use + Add song to queue someone yourself." />
+            ) : (
+              <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+                <SortableContext items={pending.map((e) => e.id)} strategy={verticalListSortingStrategy}>
+                  <ul className="space-y-2">
+                    {pending.map((entry, idx) => (
+                      <QueueRow
+                        key={entry.id}
+                        entry={entry}
+                        isFirst={idx === 0}
+                        isLast={idx === pending.length - 1}
+                        canManage={canManage}
+                        hasNowPlaying={!!snapshot.nowPlaying}
+                        onError={setError}
+                      />
+                    ))}
+                  </ul>
+                </SortableContext>
+              </DndContext>
+            )}
+          </Panel>
+
+          <PlayLogPanel history={snapshot?.history ?? []} canManage={canManage} onError={setError} />
         </div>
       </div>
 
-      {snapshot && snapshot.history.length > 0 && (
-        <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <h2 className="mb-3 font-semibold text-white">Recent History</h2>
-          <ul className="space-y-1">
-            {snapshot.history.slice(0, 8).map((h) => (
-              <li key={h.id} className="flex items-center justify-between rounded-lg px-2 py-1.5 text-sm">
-                <span className="truncate text-white/60">
-                  <StatusBadge status={h.status} /> {h.song.title} - {h.singerName}
-                </span>
-                {canManage && (
-                  <button
-                    onClick={() => queueActions.replay(h.id).catch((err) => setError(err instanceof ApiError ? err.message : "Failed"))}
-                    className="shrink-0 text-xs text-(--color-gold-400) underline underline-offset-2"
-                  >
-                    Replay
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+      {toast && (
+        <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-(--color-gold-500)/30 bg-(--color-ink-800)/95 px-4 py-2.5 text-sm text-white shadow-2xl backdrop-blur">
+          {toast}
         </div>
       )}
 
@@ -135,12 +192,5 @@ export default function OperatorDashboard({ user, onSignOut }: { user: AuthUser;
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = {
-    COMPLETED: "text-emerald-400",
-    SKIPPED: "text-amber-400",
-    NO_SHOW: "text-rose-400",
-    REMOVED: "text-white/30",
-  };
-  return <span className={`mr-1 text-xs ${colors[status] ?? "text-white/40"}`}>[{status}]</span>;
-}
+const navLink =
+  "rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-white/70 transition-colors duration-150 hover:border-white/20 hover:text-white";

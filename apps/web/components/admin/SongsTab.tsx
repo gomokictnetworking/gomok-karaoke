@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { AdminSongDTO, SongImportResultDTO } from "@gomok/shared";
 import type { ScreenProps } from "../AdminDashboard";
 import { api, errorMessage, useLoad } from "@/lib/adminApi";
-import { Badge, Button, Card, DataTable, Empty, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Toggle, useSaver, useToast } from "./ui";
+import { Badge, Button, Card, DataTable, Empty, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Toggle, num, useSaver, useToast } from "./ui";
 import SongDetail from "./SongDetail";
 
 type Filter = "ALL" | "ACTIVE" | "ARCHIVED" | "FEATURED" | "EXPLICIT" | "NO_MEDIA" | "LICENSE_EXPIRING";
@@ -104,6 +104,7 @@ export default function SongsTab({ canManage }: ScreenProps) {
       ) : songs.data ? (
         <DataTable
           head={["Title", "Artist", "Genre / language", "Media", "Flags", "License", "Requests", "Status", ""]}
+          numeric={[6]}
           empty={list.length === 0 && <Empty>{debounced || filter !== "ALL" ? "No songs match this search/filter." : "The library is empty. Add a song or import a CSV."}</Empty>}
         >
           {list.map((s) => (
@@ -139,23 +140,23 @@ export default function SongsTab({ canManage }: ScreenProps) {
                   <div className={licenseExpiringSoon(s) ? "text-amber-300" : ""}>exp. {s.licenseExpiresAt.slice(0, 10)}</div>
                 )}
               </td>
-              <td className="text-center text-white/50">{s.requestCount}</td>
-              <td>{s.isArchived ? <span className="text-white/35">Archived</span> : <span className="text-emerald-400">Active</span>}</td>
+              <td className={`${num} text-white/60`}>{s.requestCount}</td>
+              <td>{s.isArchived ? <Badge>Archived</Badge> : <Badge tone="green">Active</Badge>}</td>
               <td>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-nowrap justify-end gap-1.5">
                   {canManage && (
                     <>
-                      <button className="text-xs text-white/50 underline underline-offset-2" onClick={() => quickToggle(s, { isFeatured: !s.isFeatured }, s.isFeatured ? "Removed from Venue Picks" : "Added to Venue Picks")}>
-                        {s.isFeatured ? "Unfeature" : "Feature"}
-                      </button>
-                      <button className="text-xs text-white/50 underline underline-offset-2" onClick={() => quickToggle(s, { isArchived: !s.isArchived }, s.isArchived ? "Song restored" : "Song archived")}>
+                      <Button size="sm" variant="ghost" title={s.isFeatured ? "Remove from Venue Picks" : "Add to Venue Picks"} onClick={() => quickToggle(s, { isFeatured: !s.isFeatured }, s.isFeatured ? "Removed from Venue Picks" : "Added to Venue Picks")}>
+                        {s.isFeatured ? "★ Unfeature" : "☆ Feature"}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => quickToggle(s, { isArchived: !s.isArchived }, s.isArchived ? "Song restored" : "Song archived")}>
                         {s.isArchived ? "Unarchive" : "Archive"}
-                      </button>
+                      </Button>
                     </>
                   )}
-                  <button className="text-xs text-(--color-gold-400) underline underline-offset-2" onClick={() => setOpenSongId(s.id)}>
+                  <Button size="sm" onClick={() => setOpenSongId(s.id)}>
                     {canManage ? "Manage" : "View"}
-                  </button>
+                  </Button>
                 </div>
               </td>
             </tr>

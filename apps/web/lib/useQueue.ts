@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { QueueSnapshotDTO, PlaybackCommand, PendingApprovalDTO, QueueEntryDTO, PlaybackProgressPayload } from "@gomok/shared";
 import { SOCKET_EVENTS } from "@gomok/shared";
 import { getSocket } from "./socket";
@@ -75,7 +75,15 @@ export function useQueue(venueId: string | null, handlers: QueueEventHandlers = 
     };
   }, [venueId]);
 
-  return { snapshot, connected, loadError, joinDenied };
+  /** Re-read the snapshot over REST (for changes the server doesn't broadcast, e.g. a rotation-mode switch). */
+  const refresh = useCallback(() => {
+    api
+      .get<QueueSnapshotDTO>("/api/queue")
+      .then(setSnapshot)
+      .catch(() => undefined);
+  }, []);
+
+  return { snapshot, connected, loadError, joinDenied, refresh };
 }
 
 export function sendPlaybackCommand(command: PlaybackCommand) {
