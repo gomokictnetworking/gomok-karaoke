@@ -1,10 +1,14 @@
 import { Router, Request } from "express";
 import { z } from "zod";
+import QRCode from "qrcode";
 import { SOCKET_EVENTS, VotingRoundResultsDTO } from "@gomok/shared";
 import { requireAuth } from "../auth/middleware";
 import { asyncRoute } from "../middleware/errorHandler";
 import { requireUuidParams } from "../utils/validation";
 import { getIO } from "../realtime/io";
+import { ValidationError } from "../errors";
+import { env } from "../env";
+import { searchLimiter } from "../middleware/rateLimit";
 import * as votingService from "../services/votingService";
 
 /**
@@ -21,6 +25,13 @@ const STAFF_ROLES = ["SUPER_ADMIN", "VENUE_ADMIN", "OPERATOR"];
 
 function publicView(results: VotingRoundResultsDTO): VotingRoundResultsDTO {
   return results.revealed ? results : { round: results.round, tally: [], revealed: false };
+}
+
+/** zod's .parse throws a ZodError, which the error handler turns into a 500; this makes it a 400. */
+function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? "Invalid request");
+  return parsed.data;
 }
 
 function venueId(req: Request): string {
@@ -53,7 +64,7 @@ const voteSchema = z.object({
 votingRoutes.post(
   "/public/vote",
   asyncRoute(async (req, res) => {
-    const input = voteSchema.parse(req.body);
+    const input = parseBody(voteSchema, req.body);
     await votingService.assertRoundInVenue(input.roundId, venueId(req));
     await votingService.castVote(input);
     await broadcastRound(input.roundId);
@@ -67,6 +78,81 @@ votingRoutes.get(
   asyncRoute(async (req, res) => {
     await votingService.assertRoundInVenue(req.params.roundId, venueId(req));
     res.json(publicView(await votingService.getResults(req.params.roundId)));
+  })
+);
+
+/**
+ * The venue's current round (open, or closed/revealed in the last few
+ * minutes), so a single QR code on the wall and the TV display can find it
+ * without knowing a round id. Tallies withheld until revealed, as above.
+ */
+votingRoutes.get(
+  "/public/current-round",
+  asyncRoute(async (req, res) => {
+    const current = await votingService.getCurrentRoundForVenue(venueId(req));
+    if (!current) {
+      res.json({ results: null, competitionName: null });
+      return;
+    }
+    res.json({
+      results: publicView(await votingService.getResults(current.roundId)),
+      competitionName: current.competitionName,
+    });
+  })
+);
+
+votingRoutes.get(
+  "/public/rounds/:roundId",
+  requireUuidParams("roundId"),
+  asyncRoute(async (req, res) => {
+    await votingService.assertRoundInVenue(req.params.roundId, venueId(req));
+    res.json({
+      results: publicView(await votingService.getResults(req.params.roundId)),
+      competitionName: await votingService.getCompetitionNameForRound(req.params.roundId),
+    });
+  })
+);
+
+/** Judge screen sign-in: checks the access code and returns the judge's name and existing scores. */
+votingRoutes.post(
+  "/public/judge-session",
+  searchLimiter,
+  asyncRoute(async (req, res) => {
+    const input = parseBody(
+      z.object({ roundId: z.string().uuid(), accessCode: z.string().trim().min(1).max(100) }),
+      req.body
+    );
+    await votingService.assertRoundInVenue(input.roundId, venueId(req));
+    res.json(await votingService.verifyJudgeForRound(input.roundId, input.accessCode));
+  })
+);
+
+/**
+ * QR code (PNG data URL) for a vote-page link, for the staff console and the
+ * TV overlay. Only links to this install's own web app's /vote page are
+ * encoded, so this can't be used as a general-purpose QR generator.
+ */
+votingRoutes.get(
+  "/public/qr",
+  searchLimiter,
+  asyncRoute(async (req, res) => {
+    const raw = typeof req.query.url === "string" ? req.query.url : "";
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      throw new ValidationError("A valid url is required");
+    }
+    if (!env.webOrigins.includes(url.origin)) {
+      throw new ValidationError("Only links to this venue's web app can be encoded");
+    }
+    if (url.pathname !== "/vote" || raw.length > 300) throw new ValidationError("Only vote-page links can be encoded");
+    const dataUrl = await QRCode.toDataURL(url.toString(), {
+      margin: 2,
+      width: 480,
+      color: { dark: "#0B0B12", light: "#FFFFFF" },
+    });
+    res.json({ dataUrl });
   })
 );
 
@@ -86,7 +172,7 @@ votingRoutes.post(
   "/competitions",
   staff,
   asyncRoute(async (req, res) => {
-    const input = createCompetitionSchema.parse(req.body);
+    const input = parseBody(createCompetitionSchema, req.body);
     res.status(201).json({ competition: await votingService.createCompetition(venueId(req), input) });
   })
 );
@@ -96,6 +182,17 @@ votingRoutes.get(
   staff,
   asyncRoute(async (req, res) => {
     res.json({ competitions: await votingService.listCompetitions(venueId(req)) });
+  })
+);
+
+/** One competition with its contestants, judges (names only) and rounds, for the staff console. */
+votingRoutes.get(
+  "/competitions/:competitionId",
+  staff,
+  requireUuidParams("competitionId"),
+  asyncRoute(async (req, res) => {
+    await votingService.assertCompetitionInVenue(req.params.competitionId, venueId(req));
+    res.json(await votingService.getCompetitionDetail(req.params.competitionId));
   })
 );
 
@@ -110,7 +207,7 @@ votingRoutes.post(
   staff,
   requireUuidParams("competitionId"),
   asyncRoute(async (req, res) => {
-    const input = contestantSchema.parse(req.body);
+    const input = parseBody(contestantSchema, req.body);
     await votingService.assertCompetitionInVenue(req.params.competitionId, venueId(req));
     res.status(201).json({ contestant: await votingService.addContestant(req.params.competitionId, input) });
   })
@@ -121,7 +218,7 @@ votingRoutes.post(
   staff,
   requireUuidParams("competitionId"),
   asyncRoute(async (req, res) => {
-    const { name } = z.object({ name: z.string().trim().min(1).max(120) }).parse(req.body);
+    const { name } = parseBody(z.object({ name: z.string().trim().min(1).max(120) }), req.body);
     await votingService.assertCompetitionInVenue(req.params.competitionId, venueId(req));
     res.status(201).json({ judge: await votingService.addJudge(req.params.competitionId, name) });
   })
@@ -137,7 +234,7 @@ votingRoutes.post(
   staff,
   requireUuidParams("competitionId"),
   asyncRoute(async (req, res) => {
-    const input = createRoundSchema.parse(req.body);
+    const input = parseBody(createRoundSchema, req.body);
     await votingService.assertCompetitionInVenue(req.params.competitionId, venueId(req));
     res.status(201).json({ round: await votingService.createRound(req.params.competitionId, input) });
   })

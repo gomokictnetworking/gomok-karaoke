@@ -273,3 +273,101 @@ export async function getResults(roundId: string, forceReveal = false): Promise<
 
   return { round, tally, revealed: forceReveal || round.status === "REVEALED" };
 }
+
+// ---------------------------------------------------------------------------
+// Read models for the staff console and the public vote page / TV display
+// ---------------------------------------------------------------------------
+
+export interface CompetitionDetail {
+  competition: CompetitionDTO;
+  contestants: ContestantDTO[];
+  /** Access codes are deliberately left out: staff see a judge's code once, at creation. */
+  judges: Array<{ id: string; name: string }>;
+  rounds: VotingRoundDTO[];
+}
+
+/** Everything the staff console needs to rebuild a competition after a refresh. */
+export async function getCompetitionDetail(competitionId: string): Promise<CompetitionDetail> {
+  const { rows: compRows } = await pool.query("select * from competitions where id = $1", [competitionId]);
+  if (!compRows[0]) throw new NotFoundError("Competition");
+  const [{ rows: contestantRows }, { rows: judgeRows }, { rows: roundRows }] = await Promise.all([
+    pool.query("select * from contestants where competition_id = $1 order by display_order asc, name asc", [competitionId]),
+    pool.query("select id, name from judges where competition_id = $1 order by name asc", [competitionId]),
+    pool.query("select id from voting_rounds where competition_id = $1 order by created_at asc", [competitionId]),
+  ]);
+  const rounds: VotingRoundDTO[] = [];
+  for (const r of roundRows) rounds.push(await loadRound(r.id));
+  return {
+    competition: mapCompetition(compRows[0]),
+    contestants: contestantRows.map(mapContestant),
+    judges: judgeRows.map((j) => ({ id: j.id, name: j.name })),
+    rounds,
+  };
+}
+
+/** How long a closed/revealed round stays "current" for the TV and the QR vote page. */
+const RECENT_ROUND_WINDOW_MINUTES = 10;
+
+/**
+ * The round a venue's QR code / TV should show right now: the most recently
+ * opened OPEN round, else a round closed or revealed in the last few
+ * minutes (so phones and the TV can show "voting closed" and then the
+ * results), else none.
+ */
+export async function getCurrentRoundForVenue(
+  venueId: string
+): Promise<{ roundId: string; competitionName: string } | null> {
+  const { rows } = await pool.query(
+    `select r.id, c.name as competition_name
+     from voting_rounds r
+     join competitions c on c.id = r.competition_id
+     where c.venue_id = $1
+       and (
+         r.status = 'OPEN'
+         or (r.status in ('CLOSED', 'REVEALED')
+             and greatest(r.closed_at, r.revealed_at) > now() - ($2 || ' minutes')::interval)
+       )
+     order by (r.status = 'OPEN') desc,
+              greatest(r.opened_at, r.closed_at, r.revealed_at) desc nulls last
+     limit 1`,
+    [venueId, String(RECENT_ROUND_WINDOW_MINUTES)]
+  );
+  return rows[0] ? { roundId: rows[0].id, competitionName: rows[0].competition_name } : null;
+}
+
+/** Name of the competition a round belongs to (for the vote page header). */
+export async function getCompetitionNameForRound(roundId: string): Promise<string> {
+  const { rows } = await pool.query(
+    "select c.name from voting_rounds r join competitions c on c.id = r.competition_id where r.id = $1",
+    [roundId]
+  );
+  if (!rows[0]) throw new NotFoundError("Round");
+  return rows[0].name;
+}
+
+/**
+ * Checks a judge's access code against the round's competition and returns
+ * the judge's name plus the scores they've already given in this round, so
+ * the judge screen can show (and correct) them after a refresh.
+ */
+export async function verifyJudgeForRound(
+  roundId: string,
+  accessCode: string
+): Promise<{ judgeName: string; scores: Array<{ contestantId: string; score: number }> }> {
+  const code = accessCode.trim().toUpperCase();
+  const { rows } = await pool.query(
+    `select j.name from judges j
+     join voting_rounds r on r.competition_id = j.competition_id
+     where r.id = $1 and j.access_code = $2`,
+    [roundId, code]
+  );
+  if (!rows[0]) throw new ForbiddenError("Invalid judge access code");
+  const { rows: scoreRows } = await pool.query(
+    "select contestant_id, score from votes where round_id = $1 and voter_type = 'JUDGE' and voter_key = $2",
+    [roundId, code]
+  );
+  return {
+    judgeName: rows[0].name,
+    scores: scoreRows.map((s) => ({ contestantId: s.contestant_id, score: Number(s.score) })),
+  };
+}
