@@ -150,27 +150,53 @@ export async function createRound(
   });
 }
 
+/**
+ * Round lifecycle: PENDING -> OPEN -> CLOSED -> REVEALED, with CLOSED -> OPEN
+ * allowed (reopen) and at most one OPEN round per competition. Enforced here
+ * with conditional updates, so a stale or double-clicked staff screen can't
+ * reveal a round that's still taking votes or reopen a revealed one.
+ */
+async function transitionRound(
+  roundId: string,
+  to: "OPEN" | "CLOSED" | "REVEALED",
+  from: string[],
+  stampColumn: "opened_at" | "closed_at" | "revealed_at"
+): Promise<void> {
+  await withTransaction(async (client) => {
+    const { rows } = await client.query<{ status: string; competition_id: string }>(
+      "select status, competition_id from voting_rounds where id = $1 for update",
+      [roundId]
+    );
+    const round = rows[0];
+    if (!round) throw new NotFoundError("Round");
+    if (!from.includes(round.status)) {
+      throw new ConflictError(`This round is ${round.status.toLowerCase()}, so it can't be ${to === "OPEN" ? "opened" : to.toLowerCase()}`);
+    }
+    if (to === "OPEN") {
+      // Serialize opens within a competition so two can't race past the check.
+      await client.query("select pg_advisory_xact_lock(hashtext($1)::bigint)", [round.competition_id]);
+      const open = await client.query(
+        "select 1 from voting_rounds where competition_id = $1 and status = 'OPEN' and id <> $2",
+        [round.competition_id, roundId]
+      );
+      if (open.rows[0]) throw new ConflictError("Close the round that's currently open first");
+    }
+    await client.query(`update voting_rounds set status = $1, ${stampColumn} = now() where id = $2`, [to, roundId]);
+  });
+}
+
 export async function openRound(roundId: string): Promise<VotingRoundDTO> {
-  await pool.query(
-    "update voting_rounds set status = 'OPEN', opened_at = now() where id = $1",
-    [roundId]
-  );
+  await transitionRound(roundId, "OPEN", ["PENDING", "CLOSED"], "opened_at");
   return loadRound(roundId);
 }
 
 export async function closeRound(roundId: string): Promise<VotingRoundDTO> {
-  await pool.query(
-    "update voting_rounds set status = 'CLOSED', closed_at = now() where id = $1",
-    [roundId]
-  );
+  await transitionRound(roundId, "CLOSED", ["OPEN"], "closed_at");
   return loadRound(roundId);
 }
 
 export async function revealRound(roundId: string): Promise<VotingRoundResultsDTO> {
-  await pool.query(
-    "update voting_rounds set status = 'REVEALED', revealed_at = now() where id = $1",
-    [roundId]
-  );
+  await transitionRound(roundId, "REVEALED", ["CLOSED"], "revealed_at");
   return getResults(roundId, true);
 }
 

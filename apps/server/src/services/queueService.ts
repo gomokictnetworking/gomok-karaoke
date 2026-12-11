@@ -387,8 +387,10 @@ export const queueService = {
         accentColor: venue.accent_color,
         tagline: venue.tagline,
       },
-      nowPlaying: nowPlayingRow ? nowPlayingToDTO(nowPlayingRow) : null,
-      onDeck: pendingRows[0] ? toQueueEntryDTO(pendingRows[0], { position: 1, estimatedWaitSeconds: 0 }) : null,
+      nowPlaying: nowPlayingRow ? redactNowPlayingForDisplay(nowPlayingToDTO(nowPlayingRow), venue.privacy_mode) : null,
+      onDeck: pendingRows[0]
+        ? redactEntryForDisplay(toQueueEntryDTO(pendingRows[0], { position: 1, estimatedWaitSeconds: 0 }), venue.privacy_mode)
+        : null,
       upNext: upNextRows.map(toUpcoming),
       announcement,
       privacyMode: venue.privacy_mode,
@@ -423,6 +425,7 @@ export const queueService = {
     const songResult = await pool.query<SongRow>("select * from songs where id = $1", [payload.songId]);
     const song = songResult.rows[0];
     if (!song || song.is_archived) throw new NotFoundError("Song");
+    await assertSongInVenueTenant(venueId, song);
 
     let table: { id: string } | null = null;
     if (payload.tableCode) {
@@ -787,6 +790,7 @@ export const queueService = {
     const songResult = await pool.query<SongRow>("select * from songs where id = $1", [payload.songId]);
     const song = songResult.rows[0];
     if (!song || song.is_archived) throw new NotFoundError("Song");
+    await assertSongInVenueTenant(venueId, song);
 
     let tableId: string | null = null;
     if (payload.tableCode) {
@@ -1213,6 +1217,29 @@ async function awardPerformancePoints(venueId: string, queueEntryId: string): Pr
   const customerId = rows[0]?.customer_id;
   if (!customerId) return;
   await loyaltyService.earn(customerId, venueId, "PERFORMANCE", { relatedType: "QUEUE", relatedId: queueEntryId });
+}
+
+/**
+ * The display snapshot is served without login (GET /api/display) and goes
+ * to the TV, so it must never carry a customer's private note to the host,
+ * and in privacy mode it carries no singer names or tables at all - hiding
+ * them only on screen would still leak them to anyone loading the endpoint.
+ */
+function redactEntryForDisplay(entry: QueueEntryDTO, privacyMode: boolean): QueueEntryDTO {
+  const safe: QueueEntryDTO = { ...entry, privateNote: null };
+  if (!privacyMode) return safe;
+  return { ...safe, singerName: "", tableLabel: null, tableCode: null, participantNames: [], stationName: null };
+}
+
+function redactNowPlayingForDisplay(nowPlaying: NowPlayingDTO, privacyMode: boolean): NowPlayingDTO {
+  return { ...nowPlaying, queueEntry: redactEntryForDisplay(nowPlaying.queueEntry, privacyMode) };
+}
+
+/** A song from another business's library can't be queued at this venue. */
+async function assertSongInVenueTenant(venueId: string, song: SongRow): Promise<void> {
+  if (!song.tenant_id) return; // shared global catalog
+  const { rows } = await pool.query<{ tenant_id: string }>("select tenant_id from venues where id = $1", [venueId]);
+  if (rows[0]?.tenant_id !== song.tenant_id) throw new NotFoundError("Song");
 }
 
 /**
